@@ -84,6 +84,10 @@ export function workspaceToDemoData(ws: WorkspaceSnapshot): DemoData {
       email: p.email,
       relationship: p.relationship,
       accountStatus: p.accountStatus,
+      smsAlerts: p.smsEnabled === false ? 'Paused' : 'Enabled',
+      emailAlerts: p.emailEnabled === false ? 'Paused' : 'Enabled',
+      hasCredentials: p.hasCredentials ? 'Yes' : 'No',
+      lastLoginAt: p.lastLoginAt || '',
     })),
     students: ws.students.map(s => ({
       id: s.id,

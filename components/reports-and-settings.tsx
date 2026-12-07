@@ -326,6 +326,34 @@ export function SettingsView({ workspace }: { workspace: WorkspaceSnapshot }) {
         </section>
 
         <section className="panel detail-panel">
+          <h2>SMS, Email &amp; Parent Auth Gateways</h2>
+          <dl className="detail-grid">
+            <div>
+              <dt>SMS provider</dt>
+              <dd>
+                {workspace.integrationStatus.smsProvider} (
+                {workspace.integrationStatus.smsConfigured ? 'Live API key active' : 'Sandbox mode — set SMS_PROVIDER & SMS_API_KEY'})
+              </dd>
+            </div>
+            <div>
+              <dt>Email provider</dt>
+              <dd>
+                {workspace.integrationStatus.emailProvider} (
+                {workspace.integrationStatus.emailConfigured ? 'Live API key active' : 'Sandbox mode — set EMAIL_PROVIDER & EMAIL_API_KEY'})
+              </dd>
+            </div>
+            <div>
+              <dt>Standalone parent sign-in</dt>
+              <dd>{workspace.integrationStatus.parentPortalPath}</dd>
+            </div>
+            <div>
+              <dt>Auth &amp; notification APIs</dt>
+              <dd>/api/v1/auth/parent/* · /api/v1/parent/me · /api/v1/notifications</dd>
+            </div>
+          </dl>
+        </section>
+
+        <section className="panel detail-panel">
           <h2>Core Safety Guarantees</h2>
           <ul className="timeline-list">
             <li>

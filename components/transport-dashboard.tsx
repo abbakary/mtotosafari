@@ -4,6 +4,7 @@ import { Component, type ErrorInfo, type ReactNode, useCallback, useEffect, useS
 import {
   Activity,
   ArrowRight,
+  Bell,
   BusFront,
   CalendarDays,
   ChevronDown,
@@ -29,6 +30,7 @@ import {
 } from 'lucide-react'
 import { ManagementPage } from './transport-management'
 import { GoDropMap } from './maps/go-drop-map'
+import { OverviewAnalytics } from './overview-analytics'
 import type { UserRole, WorkspaceSnapshot } from '@/lib/types'
 
 export type Section =
@@ -49,6 +51,7 @@ export type Section =
   | 'Schools & campuses'
   | 'Geofences'
   | 'Safety & incidents'
+  | 'Notifications & alerts'
   | 'Reports'
   | 'Settings'
 
@@ -89,6 +92,7 @@ const groups: { label: string; items: NavItem[] }[] = [
     label: 'SAFETY & INSIGHTS',
     items: [
       { name: 'Safety & incidents', icon: ShieldAlert },
+      { name: 'Notifications & alerts', icon: Bell },
       { name: 'Reports', icon: CalendarDays },
     ],
   },
@@ -389,71 +393,7 @@ function Overview({
         </section>
       </div>
 
-      <div className="bottom-grid">
-        <section className="panel quick-panel">
-          <div className="panel-heading">
-            <div>
-              <div className="section-kicker">OPERATIONAL WORKFLOWS</div>
-              <h2>Role &amp; Map Portals</h2>
-              <p>Test the complete Go Drop 2.0 loop across all connected users.</p>
-            </div>
-          </div>
-          <div className="quick-links">
-            <button type="button" onClick={() => navigate('Matron & attendance')}>
-              <span className="quick-icon">
-                <ClipboardCheck size={19} />
-              </span>
-              <span>
-                <strong>Matron location-aware attendance</strong>
-                <small>Auto-filters expected students at approaching stations &amp; offline sync</small>
-              </span>
-              <ChevronRight size={18} />
-            </button>
-            <button type="button" onClick={() => navigate('Parent portal')}>
-              <span className="quick-icon">
-                <UserCheck size={19} />
-              </span>
-              <span>
-                <strong>Parent child-focused tracking</strong>
-                <small>Role-scoped child bus location, ETA, and journey timeline</small>
-              </span>
-              <ChevronRight size={18} />
-            </button>
-            <button type="button" onClick={() => navigate('Routes')}>
-              <span className="quick-icon">
-                <Route size={19} />
-              </span>
-              <span>
-                <strong>Visual Mapbox route builder</strong>
-                <small>Directions preview, Matrix optimisation proposal &amp; route versioning</small>
-              </span>
-              <ChevronRight size={18} />
-            </button>
-          </div>
-        </section>
-
-        <section className="safety-card">
-          <div>
-            <span className="safety-icon">
-              <ShieldCheck size={21} />
-            </span>
-            <p className="safety-kicker">SAFETY FIRST, ALWAYS</p>
-            <h2>
-              Every child.
-              <br />
-              Every journey.
-              <br />
-              <em>Every step.</em>
-            </h2>
-            <p className="safety-copy">
-              A bus entering the school gate never marks a child delivered — human verification completes every step.
-            </p>
-          </div>
-          <span className="safety-bottom">
-            GO DROP 2.0 <ArrowRight size={16} />
-          </span>
-        </section>
-      </div>
+      <OverviewAnalytics workspace={workspace} navigate={navigate} />
 
       <footer className="footer">
         <span>© Go Drop 2.0 · FJB&apos;s Softech Limited</span>
@@ -549,6 +489,7 @@ export function TransportDashboard({
       source.addEventListener('gps_update', handleSync)
       source.addEventListener('attendance_event', handleSync)
       source.addEventListener('incident_event', handleSync)
+      source.addEventListener('notification_event', handleSync)
       source.addEventListener('workspace_sync', handleSync)
       source.onerror = () => setSseConnected(false)
     } catch {

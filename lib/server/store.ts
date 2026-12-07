@@ -8,6 +8,17 @@ import {
   distancePointToLineStringMeters,
   haversineDistanceMeters,
 } from '../geo'
+import {
+  dispatchEmail,
+  dispatchSms,
+  getIntegrationStatus,
+  getParentPortalUrl,
+} from './notifications'
+import {
+  generateTempPasscode,
+  hashPassword,
+  verifyPassword,
+} from './auth'
 import type {
   AttendanceEvent,
   AttendanceEventType,
@@ -17,6 +28,9 @@ import type {
   GeofenceEvent,
   JourneyMilestoneStatus,
   MapboxUsageStats,
+  NotificationChannel,
+  NotificationEventType,
+  NotificationLogEntry,
   ParentGuardian,
   RouteDirection,
   SafetyIncident,
@@ -34,6 +48,12 @@ import type {
   WorkspaceSnapshot,
 } from '../types'
 
+interface ParentCredentialRecord {
+  passwordHash: string
+  mustChangePassword: boolean
+  updatedAt: string
+}
+
 interface PersistedState {
   schoolId: string
   schoolName: string
@@ -43,6 +63,7 @@ interface PersistedState {
   vehicles: Vehicle[]
   staff: StaffMember[]
   parents: ParentGuardian[]
+  parentCredentials: Record<string, ParentCredentialRecord>
   students: StudentRecord[]
   trips: Trip[]
   journeys: StudentJourney[]
@@ -51,6 +72,7 @@ interface PersistedState {
   incidents: SafetyIncident[]
   vehicleLocations: VehicleLocationEvent[]
   vehicleGeofenceMembership: Record<string, string[]> // vehicleId -> geofenceIds currently inside
+  notifications: NotificationLogEntry[]
   auditLogs: AuditLogEntry[]
   mapboxUsage: MapboxUsageStats
 }
@@ -360,7 +382,9 @@ function createSeedState(): PersistedState {
       phone: '+255 700 000 201',
       email: 'grace@example.test',
       relationship: 'Mother',
-      accountStatus: 'Active (demo)',
+      accountStatus: 'Pending activation',
+      smsEnabled: true,
+      emailEnabled: true,
     },
     {
       id: 'p2',
@@ -369,7 +393,9 @@ function createSeedState(): PersistedState {
       phone: '+255 700 000 202',
       email: 'juma@example.test',
       relationship: 'Father',
-      accountStatus: 'Active (demo)',
+      accountStatus: 'Pending activation',
+      smsEnabled: true,
+      emailEnabled: true,
     },
     {
       id: 'p3',
@@ -378,7 +404,9 @@ function createSeedState(): PersistedState {
       phone: '+255 700 000 203',
       email: 'rehema@example.test',
       relationship: 'Mother',
-      accountStatus: 'Active (demo)',
+      accountStatus: 'Pending activation',
+      smsEnabled: true,
+      emailEnabled: true,
     },
   ]
 
@@ -860,6 +888,62 @@ function createSeedState(): PersistedState {
     },
   ]
 
+  const notifications: NotificationLogEntry[] = [
+    {
+      id: 'ntf_seed_1',
+      schoolId: 'sch_greenfield',
+      channel: 'SMS',
+      eventType: 'STUDENT_BOARDED',
+      recipientParentId: 'p1',
+      recipientName: 'Grace Joseph',
+      recipientAddress: '+255 700 000 201',
+      message:
+        'Go Drop: Grace-Anne Joseph boarded Bus T 456 ABC at Mbezi Beach (confirmed by Matron Amina K.).',
+      provider: 'sandbox',
+      status: 'Queued (Sandbox)',
+      providerMessageId: 'sbx_sms_seed_1',
+      tripId: 't1',
+      studentId: 'st2',
+      createdAt: isoAgo(835),
+    },
+    {
+      id: 'ntf_seed_2',
+      schoolId: 'sch_greenfield',
+      channel: 'EMAIL',
+      eventType: 'BUS_APPROACHING',
+      recipientParentId: 'p1',
+      recipientName: 'Grace Joseph',
+      recipientAddress: 'grace@example.test',
+      subject: 'Bus T 456 ABC approaching Mwenge station',
+      message:
+        'Hello Grace Joseph, Bus T 456 ABC has entered the Mwenge station geofence for Daniel Joseph. Track live at /parent.',
+      provider: 'sandbox',
+      status: 'Queued (Sandbox)',
+      providerMessageId: 'sbx_mail_seed_2',
+      tripId: 't1',
+      studentId: 'st1',
+      createdAt: isoAgo(15),
+    },
+    {
+      id: 'ntf_seed_3',
+      schoolId: 'sch_greenfield',
+      channel: 'SMS',
+      eventType: 'INCIDENT_ALERT',
+      recipientParentId: 'p3',
+      recipientName: 'Rehema Bakari',
+      recipientAddress: '+255 700 000 203',
+      message:
+        'Go Drop Alert: Bus T 782 DEF is experiencing minor roadwork traffic near Ubungo (+6 min expected delay).',
+      provider: 'sandbox',
+      status: 'Queued (Sandbox)',
+      providerMessageId: 'sbx_sms_seed_3',
+      tripId: 't2',
+      studentId: 'st4',
+      incidentId: 'i1',
+      createdAt: isoAgo(230),
+    },
+  ]
+
   return {
     schoolId: 'sch_greenfield',
     schoolName: 'Greenfield Academy',
@@ -869,6 +953,7 @@ function createSeedState(): PersistedState {
     vehicles,
     staff,
     parents,
+    parentCredentials: {},
     students,
     trips,
     journeys,
@@ -880,6 +965,7 @@ function createSeedState(): PersistedState {
       v1: ['gf_s_s4'],
       v2: [],
     },
+    notifications,
     auditLogs: [
       {
         id: 'aud_1',
@@ -918,6 +1004,13 @@ class GoDropStore {
         const raw = fs.readFileSync(STORE_PATH, 'utf-8')
         const parsed = JSON.parse(raw) as PersistedState
         if (parsed && Array.isArray(parsed.stations) && Array.isArray(parsed.routes)) {
+          if (!parsed.parentCredentials) parsed.parentCredentials = {}
+          if (!Array.isArray(parsed.notifications)) parsed.notifications = []
+          parsed.parents = (parsed.parents || []).map(p => ({
+            ...p,
+            smsEnabled: p.smsEnabled ?? true,
+            emailEnabled: p.emailEnabled ?? true,
+          }))
           return parsed
         }
       }
@@ -1044,11 +1137,23 @@ class GoDropStore {
     })
   }
 
+  private serializeParent(parent: ParentGuardian): ParentGuardian {
+    const cred = this.state.parentCredentials[parent.id]
+    return {
+      ...parent,
+      hasCredentials: Boolean(cred?.passwordHash),
+      mustChangePassword: Boolean(cred?.mustChangePassword),
+      smsEnabled: parent.smsEnabled ?? true,
+      emailEnabled: parent.emailEnabled ?? true,
+    }
+  }
+
   public getWorkspaceSnapshot(
     role: UserRole = 'admin',
     options?: { parentId?: string; vehicleId?: string },
   ): WorkspaceSnapshot {
     const liveVehicles = this.getLiveVehicleSummaries()
+    const integrationStatus = getIntegrationStatus()
 
     // Role-based scoping per Specification Section 4.1, 11, 22.J
     if (role === 'parent') {
@@ -1074,7 +1179,9 @@ class GoDropStore {
         routes: this.state.routes.filter(r => myRouteIds.has(r.id)),
         vehicles: this.state.vehicles.filter(v => myVehicleIds.has(v.id)),
         staff: this.state.staff,
-        parents: this.state.parents.filter(p => p.id === parentId),
+        parents: this.state.parents
+          .filter(p => p.id === parentId)
+          .map(p => this.serializeParent(p)),
         students: myStudents,
         trips: this.state.trips.filter(t => myTripIds.has(t.id)),
         journeys: myJourneys,
@@ -1087,6 +1194,10 @@ class GoDropStore {
         liveVehicles: liveVehicles.filter(lv => myVehicleIds.has(lv.vehicle.id)),
         auditLogs: [],
         mapboxUsage: this.state.mapboxUsage,
+        notifications: this.state.notifications
+          .filter(n => n.recipientParentId === parentId)
+          .slice(0, 40),
+        integrationStatus,
       }
     }
 
@@ -1100,7 +1211,7 @@ class GoDropStore {
       routes: this.state.routes,
       vehicles: this.state.vehicles,
       staff: this.state.staff,
-      parents: this.state.parents,
+      parents: this.state.parents.map(p => this.serializeParent(p)),
       students: this.state.students,
       trips: this.state.trips,
       journeys: this.state.journeys,
@@ -1111,6 +1222,8 @@ class GoDropStore {
       liveVehicles,
       auditLogs: this.state.auditLogs,
       mapboxUsage: this.state.mapboxUsage,
+      notifications: this.state.notifications.slice(0, 120),
+      integrationStatus,
     }
   }
 
@@ -1514,6 +1627,16 @@ class GoDropStore {
             actor: 'Geofence Engine',
             note: `Vehicle ${reg} entered ${gfe.targetName} geofence — awaiting Matron boarding confirmation.`,
           })
+          const student = this.state.students.find(s => s.id === journey.studentId)
+          if (student?.parentId) {
+            void this.notifyParent(student.parentId, {
+              eventType: 'BUS_APPROACHING',
+              subject: `Bus ${reg} approaching ${gfe.targetName}`,
+              message: `Go Drop: Bus ${reg} has entered ${gfe.targetName} station geofence for ${student.name}. Track live at ${getParentPortalUrl()}.`,
+              tripId: activeTrip.id,
+              studentId: student.id,
+            })
+          }
         }
       }
     } else if (gfe.targetType === 'CAMPUS') {
@@ -1531,6 +1654,16 @@ class GoDropStore {
             actor: 'Geofence Engine',
             note: `Vehicle ${reg} arrived at ${gfe.targetName}. Student still requires Matron disembark/handover verification.`,
           })
+          const student = this.state.students.find(s => s.id === journey.studentId)
+          if (student?.parentId) {
+            void this.notifyParent(student.parentId, {
+              eventType: 'GEOFENCE_ARRIVAL',
+              subject: `Bus ${reg} arrived at ${gfe.targetName}`,
+              message: `Go Drop: Bus ${reg} has entered ${gfe.targetName} campus gate with ${student.name}. Awaiting Matron disembark & handover confirmation.`,
+              tripId: activeTrip.id,
+              studentId: student.id,
+            })
+          }
         }
       }
     }
@@ -1653,6 +1786,7 @@ class GoDropStore {
     }
 
     const student = this.state.students.find(s => s.id === journey.studentId)
+    const station = this.state.stations.find(s => s.id === input.stationId)
     this.logAudit(
       input.recordedBy,
       input.recordedRole,
@@ -1661,6 +1795,35 @@ class GoDropStore {
       journey.id,
       `${input.recordedBy} recorded ${input.eventType} for ${student?.name || journey.studentId}`,
     )
+
+    if (student?.parentId) {
+      const eventTypeMap: Record<AttendanceEventType, NotificationEventType> = {
+        BOARDING: 'STUDENT_BOARDED',
+        DISEMBARKING: 'STUDENT_HANDOVER',
+        HANDOVER: 'STUDENT_HANDOVER',
+        ABSENCE: 'ATTENDANCE_ALERT',
+        WRONG_STATION: 'ATTENDANCE_ALERT',
+        WRONG_BUS: 'ATTENDANCE_ALERT',
+        EMERGENCY_TRANSFER: 'VEHICLE_TRANSFER',
+      }
+      const stationName = station?.name || 'assigned stop'
+      const actionLabels: Record<AttendanceEventType, string> = {
+        BOARDING: `boarded the bus at ${stationName}`,
+        DISEMBARKING: `disembarked safely at ${stationName}`,
+        HANDOVER: `completed school handover at ${stationName}`,
+        ABSENCE: `was marked absent at ${stationName}`,
+        WRONG_STATION: `check-in flagged at an unexpected station (${stationName})`,
+        WRONG_BUS: `check-in flagged on another bus (${stationName})`,
+        EMERGENCY_TRANSFER: `was transferred safely to the replacement vehicle`,
+      }
+      void this.notifyParent(student.parentId, {
+        eventType: eventTypeMap[input.eventType],
+        subject: `${student.name}: ${nextStatus}`,
+        message: `Go Drop: ${student.name} ${actionLabels[input.eventType]} (verified by ${input.recordedBy}). View timeline at ${getParentPortalUrl()}.`,
+        tripId: journey.tripId,
+        studentId: student.id,
+      })
+    }
 
     this.persist()
     this.emit('attendance_event', { journeyId: journey.id, event })
@@ -1683,9 +1846,9 @@ class GoDropStore {
       .reverse()
       .find(l => l.vehicleId === input.vehicleId)
 
-    const affectedStudentsCount = this.state.journeys.filter(
+    const affectedJourneys = this.state.journeys.filter(
       j => j.tripId === input.tripId && j.currentVehicleId === input.vehicleId,
-    ).length
+    )
 
     const incident: SafetyIncident = {
       id: makeId('inc'),
@@ -1703,7 +1866,7 @@ class GoDropStore {
       reportedBy: input.reportedBy,
       reportedAt: new Date().toISOString(),
       notifiedManagement: true,
-      notifiedParentsCount: affectedStudentsCount,
+      notifiedParentsCount: affectedJourneys.length,
     }
     this.state.incidents.unshift(incident)
     this.logAudit(
@@ -1714,6 +1877,25 @@ class GoDropStore {
       incident.id,
       `Reported ${incident.severity} ${incident.incidentType}: ${incident.title}`,
     )
+
+    const vehicle = this.state.vehicles.find(v => v.id === input.vehicleId)
+    const reg = vehicle?.registrationNumber || input.vehicleId
+    const notifiedParents = new Set<string>()
+    for (const j of affectedJourneys) {
+      const student = this.state.students.find(s => s.id === j.studentId)
+      if (student?.parentId && !notifiedParents.has(student.parentId)) {
+        notifiedParents.add(student.parentId)
+        void this.notifyParent(student.parentId, {
+          eventType: 'INCIDENT_ALERT',
+          subject: `Safety Notice (${reg}): ${incident.title}`,
+          message: `Go Drop Safety Alert for ${student.name}: ${incident.incidentType} (${incident.severity}) reported on ${reg}. ${incident.description || ''} Live updates at ${getParentPortalUrl()}.`,
+          tripId: incident.tripId,
+          studentId: student.id,
+          incidentId: incident.id,
+        })
+      }
+    }
+
     this.persist()
     this.emit('incident_event', incident)
     return incident
@@ -1805,6 +1987,22 @@ class GoDropStore {
       `Transferred ${onboardJourneys.length} student journeys to ${replacement.registrationNumber}`,
     )
 
+    const notifiedTransferParents = new Set<string>()
+    for (const j of onboardJourneys) {
+      const student = this.state.students.find(s => s.id === j.studentId)
+      if (student?.parentId && !notifiedTransferParents.has(student.parentId)) {
+        notifiedTransferParents.add(student.parentId)
+        void this.notifyParent(student.parentId, {
+          eventType: 'VEHICLE_TRANSFER',
+          subject: `Vehicle update for ${student.name}: Now on ${replacement.registrationNumber}`,
+          message: `Go Drop Update: ${student.name} has been safely transferred to replacement bus ${replacement.registrationNumber} (${input.reason}). Track live at ${getParentPortalUrl()}.`,
+          tripId: input.tripId,
+          studentId: student.id,
+          incidentId: incident.id,
+        })
+      }
+    }
+
     this.persist()
     this.emit('workspace_sync', { entity: 'transfer', incidentId: incident.id })
     return { transferredCount: onboardJourneys.length, incident }
@@ -1819,7 +2017,7 @@ class GoDropStore {
         phone: parentInput.phone || '',
         email: parentInput.email || '',
         relationship: (parentInput.relationship as ParentGuardian['relationship']) || 'Guardian',
-        accountStatus: 'Pending setup (demo)',
+        accountStatus: 'Pending activation',
       })
       parentId = createdParent.id
     }
@@ -1889,7 +2087,10 @@ class GoDropStore {
       phone: input.phone ?? existing?.phone ?? '',
       email: input.email ?? existing?.email ?? '',
       relationship: input.relationship ?? existing?.relationship ?? 'Guardian',
-      accountStatus: input.accountStatus ?? existing?.accountStatus ?? 'Pending setup (demo)',
+      accountStatus: input.accountStatus ?? existing?.accountStatus ?? 'Pending activation',
+      smsEnabled: input.smsEnabled ?? existing?.smsEnabled ?? true,
+      emailEnabled: input.emailEnabled ?? existing?.emailEnabled ?? true,
+      lastLoginAt: existing?.lastLoginAt,
     }
     if (existing) {
       this.state.parents = this.state.parents.map(p => (p.id === parent.id ? parent : p))
@@ -1898,7 +2099,7 @@ class GoDropStore {
     }
     this.persist()
     this.emit('workspace_sync', { entity: 'parent', id: parent.id })
-    return parent
+    return this.serializeParent(parent)
   }
 
   public upsertStaff(input: Partial<StaffMember> & { name: string }): StaffMember {
@@ -2048,9 +2249,344 @@ class GoDropStore {
       trip.id,
       `${existing ? 'Updated' : 'Created'} trip ${trip.name} (${trip.status})`,
     )
+
+    if (trip.status === 'In progress' && existing?.status !== 'In progress') {
+      const reg =
+        this.state.vehicles.find(v => v.id === trip.vehicleId)?.registrationNumber || trip.vehicleId
+      const routeParents = new Set<string>()
+      const routeStudents = this.state.students.filter(
+        s => s.routeId === trip.routeId && s.status === 'Active',
+      )
+      for (const st of routeStudents) {
+        if (st.parentId && !routeParents.has(st.parentId)) {
+          routeParents.add(st.parentId)
+          void this.notifyParent(st.parentId, {
+            eventType: 'TRIP_STARTED',
+            subject: `${trip.name} has departed (${reg})`,
+            message: `Go Drop: ${trip.name} on bus ${reg} has started. Track ${st.name}'s live bus location at ${getParentPortalUrl()}.`,
+            tripId: trip.id,
+            studentId: st.id,
+          })
+        }
+      }
+    }
+
     this.persist()
     this.emit('workspace_sync', { entity: 'trip', id: trip.id })
     return trip
+  }
+
+  // --- SMS & EMAIL NOTIFICATIONS ---
+  public async notifyParent(
+    parentId: string,
+    input: {
+      eventType: NotificationEventType
+      subject?: string
+      message: string
+      channels?: NotificationChannel[]
+      tripId?: string
+      studentId?: string
+      incidentId?: string
+      ignorePreferences?: boolean
+    },
+  ): Promise<NotificationLogEntry[]> {
+    const parent = this.state.parents.find(p => p.id === parentId)
+    if (!parent) return []
+
+    const wantedChannels: NotificationChannel[] = input.channels?.length
+      ? input.channels
+      : ['SMS', 'EMAIL']
+    const entries: NotificationLogEntry[] = []
+
+    for (const channel of wantedChannels) {
+      if (channel === 'SMS') {
+        if (!input.ignorePreferences && parent.smsEnabled === false) continue
+        if (!parent.phone?.trim()) continue
+        const result = await dispatchSms({
+          channel: 'SMS',
+          to: parent.phone,
+          message: input.message,
+          eventType: input.eventType,
+          metadata: { parentId: parent.id, tripId: input.tripId, studentId: input.studentId },
+        })
+        const entry: NotificationLogEntry = {
+          id: makeId('ntf'),
+          schoolId: this.state.schoolId,
+          channel: 'SMS',
+          eventType: input.eventType,
+          recipientParentId: parent.id,
+          recipientName: parent.name,
+          recipientAddress: parent.phone,
+          message: input.message,
+          provider: result.provider,
+          status: result.status,
+          providerMessageId: result.providerMessageId,
+          error: result.error,
+          tripId: input.tripId,
+          studentId: input.studentId,
+          incidentId: input.incidentId,
+          createdAt: new Date().toISOString(),
+        }
+        this.state.notifications.unshift(entry)
+        entries.push(entry)
+      } else if (channel === 'EMAIL') {
+        if (!input.ignorePreferences && parent.emailEnabled === false) continue
+        if (!parent.email?.trim()) continue
+        const result = await dispatchEmail({
+          channel: 'EMAIL',
+          to: parent.email,
+          subject: input.subject || 'Go Drop Transport Update',
+          message: input.message,
+          eventType: input.eventType,
+          metadata: { parentId: parent.id, tripId: input.tripId, studentId: input.studentId },
+        })
+        const entry: NotificationLogEntry = {
+          id: makeId('ntf'),
+          schoolId: this.state.schoolId,
+          channel: 'EMAIL',
+          eventType: input.eventType,
+          recipientParentId: parent.id,
+          recipientName: parent.name,
+          recipientAddress: parent.email,
+          subject: input.subject || 'Go Drop Transport Update',
+          message: input.message,
+          provider: result.provider,
+          status: result.status,
+          providerMessageId: result.providerMessageId,
+          error: result.error,
+          tripId: input.tripId,
+          studentId: input.studentId,
+          incidentId: input.incidentId,
+          createdAt: new Date().toISOString(),
+        }
+        this.state.notifications.unshift(entry)
+        entries.push(entry)
+      }
+    }
+
+    if (this.state.notifications.length > 250) {
+      this.state.notifications.length = 250
+    }
+    if (entries.length > 0) {
+      this.persist()
+      this.emit('notification_event', { count: entries.length, eventType: input.eventType })
+    }
+    return entries
+  }
+
+  public async sendAdminBroadcast(input: {
+    targetParentIds?: string[]
+    routeId?: string
+    channels: NotificationChannel[]
+    subject: string
+    message: string
+    actor: string
+  }): Promise<NotificationLogEntry[]> {
+    let targetIds = input.targetParentIds?.length ? input.targetParentIds : []
+    if (!targetIds.length && input.routeId) {
+      const set = new Set<string>()
+      for (const st of this.state.students) {
+        if (st.routeId === input.routeId && st.parentId) set.add(st.parentId)
+      }
+      targetIds = Array.from(set)
+    }
+    if (!targetIds.length) {
+      targetIds = this.state.parents.map(p => p.id)
+    }
+
+    const allEntries: NotificationLogEntry[] = []
+    for (const pid of targetIds) {
+      const sent = await this.notifyParent(pid, {
+        eventType: 'ANNOUNCEMENT',
+        channels: input.channels,
+        subject: input.subject,
+        message: input.message,
+      })
+      allEntries.push(...sent)
+    }
+
+    this.logAudit(
+      input.actor,
+      'admin',
+      'NOTIFICATION_BROADCAST',
+      'NOTIFICATION',
+      allEntries[0]?.id || 'broadcast',
+      `Dispatched ${allEntries.length} ${input.channels.join('/')} notifications (${input.subject})`,
+    )
+    this.persist()
+    this.emit('workspace_sync', { entity: 'notification' })
+    return allEntries
+  }
+
+  // --- PARENT CREDENTIAL ACCOUNTS & AUTH ---
+  private findParentByIdentifier(identifier: string): ParentGuardian | undefined {
+    const trimmed = identifier.trim()
+    if (!trimmed) return undefined
+    const lower = trimmed.toLowerCase()
+    const digitsOnly = trimmed.replace(/\D/g, '')
+    return this.state.parents.find(p => {
+      if (p.email && p.email.trim().toLowerCase() === lower) return true
+      if (digitsOnly.length >= 6 && p.phone.replace(/\D/g, '') === digitsOnly) return true
+      return false
+    })
+  }
+
+  public async issueParentCredentials(
+    parentId: string,
+    options?: { customPassword?: string; sendInvite?: boolean; actor?: string },
+  ): Promise<
+    | { parent: ParentGuardian; temporaryPasscode: string; notifications: NotificationLogEntry[] }
+    | { error: string }
+  > {
+    const parent = this.state.parents.find(p => p.id === parentId)
+    if (!parent) return { error: 'Parent record not found.' }
+    if (!parent.email?.trim() && !parent.phone?.trim()) {
+      return { error: 'Parent must have an email address or phone number before issuing login credentials.' }
+    }
+
+    const temporaryPasscode = options?.customPassword?.trim() || generateTempPasscode()
+    if (temporaryPasscode.length < 6) {
+      return { error: 'Passcode must be at least 6 characters.' }
+    }
+
+    this.state.parentCredentials[parent.id] = {
+      passwordHash: hashPassword(temporaryPasscode),
+      mustChangePassword: !options?.customPassword,
+      updatedAt: new Date().toISOString(),
+    }
+    parent.accountStatus = options?.customPassword ? 'Active' : 'Invited'
+
+    let notifications: NotificationLogEntry[] = []
+    if (options?.sendInvite !== false) {
+      const loginId = parent.email || parent.phone
+      const portalUrl = getParentPortalUrl()
+      notifications = await this.notifyParent(parent.id, {
+        eventType: 'PARENT_INVITE',
+        subject: `${this.state.schoolName} Parent Tracking Portal Credentials`,
+        message: `Hello ${parent.name}, your Go Drop Parent Portal account is ready. Sign in at ${portalUrl} with ID: ${loginId} and temporary passcode: ${temporaryPasscode}`,
+        ignorePreferences: true,
+      })
+    }
+
+    this.logAudit(
+      options?.actor || 'School Admin',
+      'admin',
+      'PARENT_CREDENTIALS_ISSUED',
+      'PARENT',
+      parent.id,
+      `Issued login credentials for ${parent.name}`,
+    )
+    this.persist()
+    this.emit('workspace_sync', { entity: 'parent', id: parent.id })
+    return {
+      parent: this.serializeParent(parent),
+      temporaryPasscode,
+      notifications,
+    }
+  }
+
+  public authenticateParent(
+    identifier: string,
+    password: string,
+  ): { parent: ParentGuardian; mustChangePassword: boolean } | { error: string } {
+    const parent = this.findParentByIdentifier(identifier)
+    if (!parent) {
+      return { error: 'Invalid email/phone or password.' }
+    }
+    const cred = this.state.parentCredentials[parent.id]
+    if (!cred || !verifyPassword(password, cred.passwordHash)) {
+      return { error: 'Invalid email/phone or password.' }
+    }
+
+    parent.lastLoginAt = new Date().toISOString()
+    parent.accountStatus = 'Active'
+    this.logAudit(
+      parent.name,
+      'parent',
+      'PARENT_LOGIN',
+      'PARENT',
+      parent.id,
+      `Parent ${parent.name} signed in to tracking portal`,
+    )
+    this.persist()
+    return {
+      parent: this.serializeParent(parent),
+      mustChangePassword: cred.mustChangePassword,
+    }
+  }
+
+  public async activateParentAccount(input: {
+    identifier: string
+    admissionNumber: string
+    newPassword: string
+  }): Promise<{ parent: ParentGuardian } | { error: string }> {
+    const parent = this.findParentByIdentifier(input.identifier)
+    if (!parent) {
+      return { error: 'No parent account matches that email or phone number.' }
+    }
+    const normalizedAdm = input.admissionNumber.trim().toLowerCase()
+    const linkedMatch = this.state.students.some(
+      s => s.parentId === parent.id && s.admission.trim().toLowerCase() === normalizedAdm,
+    )
+    if (!linkedMatch) {
+      return { error: 'Student admission number does not match any child linked to this parent.' }
+    }
+    if (input.newPassword.trim().length < 6) {
+      return { error: 'Password must be at least 6 characters.' }
+    }
+
+    this.state.parentCredentials[parent.id] = {
+      passwordHash: hashPassword(input.newPassword.trim()),
+      mustChangePassword: false,
+      updatedAt: new Date().toISOString(),
+    }
+    parent.accountStatus = 'Active'
+    parent.lastLoginAt = new Date().toISOString()
+
+    await this.notifyParent(parent.id, {
+      eventType: 'PARENT_INVITE',
+      subject: 'Your Go Drop Parent Portal account is now active',
+      message: `Hello ${parent.name}, your Go Drop Parent Portal account has been activated. Sign in anytime at ${getParentPortalUrl()}.`,
+      ignorePreferences: true,
+    })
+
+    this.logAudit(
+      parent.name,
+      'parent',
+      'PARENT_ACTIVATED',
+      'PARENT',
+      parent.id,
+      `Parent ${parent.name} activated portal credentials via student verification`,
+    )
+    this.persist()
+    this.emit('workspace_sync', { entity: 'parent', id: parent.id })
+    return { parent: this.serializeParent(parent) }
+  }
+
+  public updateParentAccountPreferences(
+    parentId: string,
+    input: { smsEnabled?: boolean; emailEnabled?: boolean; newPassword?: string },
+  ): { parent: ParentGuardian } | { error: string } {
+    const parent = this.state.parents.find(p => p.id === parentId)
+    if (!parent) return { error: 'Parent account not found.' }
+
+    if (typeof input.smsEnabled === 'boolean') parent.smsEnabled = input.smsEnabled
+    if (typeof input.emailEnabled === 'boolean') parent.emailEnabled = input.emailEnabled
+    if (input.newPassword) {
+      if (input.newPassword.trim().length < 6) {
+        return { error: 'Password must be at least 6 characters.' }
+      }
+      this.state.parentCredentials[parent.id] = {
+        passwordHash: hashPassword(input.newPassword.trim()),
+        mustChangePassword: false,
+        updatedAt: new Date().toISOString(),
+      }
+      parent.accountStatus = 'Active'
+    }
+
+    this.persist()
+    this.emit('workspace_sync', { entity: 'parent', id: parent.id })
+    return { parent: this.serializeParent(parent) }
   }
 }
 

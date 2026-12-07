@@ -146,6 +146,11 @@ export interface ParentGuardian {
   email: string
   relationship: 'Mother' | 'Father' | 'Guardian' | 'Other'
   accountStatus: string
+  hasCredentials?: boolean
+  mustChangePassword?: boolean
+  lastLoginAt?: string
+  smsEnabled?: boolean
+  emailEnabled?: boolean
 }
 
 export interface StudentRecord {
@@ -329,6 +334,50 @@ export interface VehicleLiveSummary {
   activeIncident?: SafetyIncident
 }
 
+export type NotificationChannel = 'SMS' | 'EMAIL'
+
+export type NotificationStatus = 'Sent' | 'Queued (Sandbox)' | 'Failed'
+
+export type NotificationEventType =
+  | 'TRIP_STARTED'
+  | 'BUS_APPROACHING'
+  | 'GEOFENCE_ARRIVAL'
+  | 'STUDENT_BOARDED'
+  | 'STUDENT_HANDOVER'
+  | 'ATTENDANCE_ALERT'
+  | 'INCIDENT_ALERT'
+  | 'VEHICLE_TRANSFER'
+  | 'PARENT_INVITE'
+  | 'ANNOUNCEMENT'
+
+export interface NotificationLogEntry {
+  id: string
+  schoolId: string
+  channel: NotificationChannel
+  eventType: NotificationEventType
+  recipientParentId?: string
+  recipientName: string
+  recipientAddress: string
+  subject?: string
+  message: string
+  provider: string
+  status: NotificationStatus
+  providerMessageId?: string
+  error?: string
+  tripId?: string
+  studentId?: string
+  incidentId?: string
+  createdAt: string
+}
+
+export interface IntegrationStatus {
+  smsProvider: string
+  smsConfigured: boolean
+  emailProvider: string
+  emailConfigured: boolean
+  parentPortalPath: string
+}
+
 export interface WorkspaceSnapshot {
   schoolId: string
   schoolName: string
@@ -350,4 +399,6 @@ export interface WorkspaceSnapshot {
   liveVehicles: VehicleLiveSummary[]
   auditLogs: AuditLogEntry[]
   mapboxUsage: MapboxUsageStats
+  notifications: NotificationLogEntry[]
+  integrationStatus: IntegrationStatus
 }

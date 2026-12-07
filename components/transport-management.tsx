@@ -5,8 +5,11 @@ import {
   ArrowLeft,
   ArrowRight,
   CheckCircle2,
+  ExternalLink,
+  KeyRound,
   Plus,
   Search,
+  Send,
   ShieldCheck,
   UserRoundPlus,
 } from 'lucide-react'
@@ -22,6 +25,7 @@ import { TripPlayback } from './trip-playback'
 import { GeofencesView, ReportsView, SettingsView } from './reports-and-settings'
 import { IncidentsManager } from './incidents-manager'
 import { TripManagement } from './trip-management'
+import { NotificationsCenter } from './notifications-center'
 import { newId, workspaceToDemoData, type Collection, type DemoData, type DemoRecord } from '@/lib/demo-data'
 import type { StationType, WorkspaceSnapshot } from '@/lib/types'
 import type { Section } from './transport-dashboard'
@@ -65,16 +69,18 @@ const definitions: Partial<Record<Section, Definition>> = {
     ],
   },
   'Parents & guardians': {
-    description: 'Review linked families and role-scoped parent tracking access.',
+    description: 'Manage guardian contacts, SMS/email alert preferences, and parent portal credentials.',
     singular: 'parent / guardian',
     collection: 'parents',
-    columns: ['Phone', 'Email', 'Linked students', 'Account status'],
+    columns: ['Phone', 'Email', 'Linked students', 'Portal access'],
     fields: [
       { key: 'name', label: 'Full name', required: true },
       { key: 'phone', label: 'Phone number', type: 'tel', required: true },
       { key: 'email', label: 'Email address', type: 'email' },
       { key: 'relationship', label: 'Relationship', options: ['Mother', 'Father', 'Guardian', 'Other'] },
-      { key: 'accountStatus', label: 'Account setup', options: ['Active (demo)', 'Pending setup (demo)'] },
+      { key: 'smsAlerts', label: 'SMS alerts', options: ['Enabled', 'Paused'] },
+      { key: 'emailAlerts', label: 'Email alerts', options: ['Enabled', 'Paused'] },
+      { key: 'accountStatus', label: 'Portal status', options: ['Pending activation', 'Invited', 'Active'] },
     ],
   },
   'Schools & campuses': {
@@ -364,7 +370,7 @@ function RecordForm({
             phone: parent.phone,
             email: parent.email || '',
             relationship: parent.relationship || 'Guardian',
-            accountStatus: 'Pending setup (demo)',
+            accountStatus: 'Pending activation',
           }
         : undefined
     const station =
@@ -751,6 +757,14 @@ export function ManagementPage({
   const [mode, setMode] = useState<'list' | 'form' | 'view' | 'import'>('list')
   const [selected, setSelected] = useState<DemoRecord | undefined>()
   const [query, setQuery] = useState('')
+  const [customPasscode, setCustomPasscode] = useState('')
+  const [issuingCreds, setIssuingCreds] = useState(false)
+  const [credError, setCredError] = useState('')
+  const [issuedResult, setIssuedResult] = useState<{
+    parentId: string
+    temporaryPasscode: string
+    sentCount: number
+  } | null>(null)
 
   const data = workspaceToDemoData(workspace)
 
@@ -800,6 +814,15 @@ export function ManagementPage({
   }
   if (section === 'Safety & incidents') {
     return <IncidentsManager workspace={workspace} onRefresh={onRefresh} />
+  }
+  if (section === 'Notifications & alerts') {
+    return (
+      <NotificationsCenter
+        workspace={workspace}
+        onRefresh={onRefresh}
+        navigate={navigate}
+      />
+    )
   }
   if (section === 'Reports') {
     return <ReportsView workspace={workspace} />
@@ -934,7 +957,9 @@ export function ManagementPage({
             phone: record.phone,
             email: record.email,
             relationship: record.relationship,
-            accountStatus: record.accountStatus,
+            accountStatus: record.accountStatus || 'Pending activation',
+            smsEnabled: record.smsAlerts !== 'Paused',
+            emailEnabled: record.emailAlerts !== 'Paused',
           },
         }),
       })
@@ -1115,6 +1140,98 @@ export function ManagementPage({
             )}
           </dl>
 
+          {section === 'Parents & guardians' && (
+            <div className="cred-issue-panel">
+              <div className="panel-heading">
+                <div>
+                  <div className="section-kicker">PARENT PORTAL CREDENTIALS &amp; INVITE</div>
+                  <h3>Tracking Login Access</h3>
+                  <p>
+                    Issue or reset a temporary passcode and automatically send portal login instructions via SMS and Email.
+                  </p>
+                </div>
+                <a className="outline-button trip-mini-btn" href="/parent">
+                  Open /parent login <ExternalLink size={13} />
+                </a>
+              </div>
+              <div className="form-grid">
+                <label>
+                  <span>Custom temporary passcode (optional, min 6 chars)</span>
+                  <input
+                    value={customPasscode}
+                    onChange={e => setCustomPasscode(e.target.value)}
+                    placeholder="Leave blank to auto-generate secure passcode"
+                  />
+                </label>
+                <div>
+                  <dt>Last parent login</dt>
+                  <dd>
+                    {selected.lastLoginAt
+                      ? new Date(selected.lastLoginAt).toLocaleString()
+                      : 'Not signed in yet'}
+                  </dd>
+                </div>
+              </div>
+              {credError && <p className="import-error">{credError}</p>}
+              {issuedResult && issuedResult.parentId === selected.id && (
+                <div className="cred-secret-box" role="status">
+                  <strong>Credentials issued &amp; invite queued ({issuedResult.sentCount} messages)</strong>
+                  <p>
+                    Sign-in ID: <strong>{selected.email || selected.phone}</strong> · Temporary passcode:{' '}
+                    <code>{issuedResult.temporaryPasscode}</code>
+                  </p>
+                </div>
+              )}
+              <div className="heading-button-group">
+                <button
+                  type="button"
+                  className="primary-button"
+                  disabled={issuingCreds}
+                  onClick={async () => {
+                    setCredError('')
+                    setIssuingCreds(true)
+                    try {
+                      const res = await fetch('/api/v1/parents/credentials', {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({
+                          parentId: selected.id,
+                          customPassword: customPasscode.trim() || undefined,
+                          sendInvite: true,
+                          actor: 'School Admin',
+                        }),
+                      })
+                      const json = await res.json()
+                      if (!res.ok) {
+                        setCredError(json.error || 'Could not issue credentials.')
+                        return
+                      }
+                      setIssuedResult({
+                        parentId: selected.id,
+                        temporaryPasscode: json.temporaryPasscode,
+                        sentCount: Array.isArray(json.notifications) ? json.notifications.length : 0,
+                      })
+                      setCustomPasscode('')
+                      await onRefresh()
+                    } finally {
+                      setIssuingCreds(false)
+                    }
+                  }}
+                >
+                  <KeyRound size={15} />{' '}
+                  {issuingCreds ? 'Issuing…' : 'Issue / reset login & send SMS/Email invite'}
+                </button>
+                <button
+                  type="button"
+                  className="outline-button"
+                  onClick={() => navigate('Notifications & alerts')}
+                >
+                  <Send size={14} /> View notification log
+                </button>
+              </div>
+            </div>
+          )}
+
           {fullJourney && (
             <div className="journey-detail-trail">
               <h3>Verified Journey Milestones ({fullJourney.milestones.length})</h3>
@@ -1247,6 +1364,8 @@ export function ManagementPage({
                       className="table-action"
                       onClick={() => {
                         setSelected(record)
+                        setCredError('')
+                        setCustomPasscode('')
                         setMode('view')
                       }}
                     >
