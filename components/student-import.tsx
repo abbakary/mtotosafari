@@ -55,7 +55,7 @@ function checkRow(row: Row, data: DemoData, admissions: Set<string>, guardians: 
   return errors
 }
 
-export function StudentImport({ data, setData, onBack }: { data: DemoData; setData: React.Dispatch<React.SetStateAction<DemoData>>; onBack: () => void }) {
+export function StudentImport({ data, setData, onPersistRows, onBack }: { data: DemoData; setData: React.Dispatch<React.SetStateAction<DemoData>>; onPersistRows?: (rows: Row[]) => Promise<void>; onBack: () => void }) {
   const [rows, setRows] = useState<Row[]>([])
   const [fileName, setFileName] = useState('')
   const [error, setError] = useState('')
@@ -81,19 +81,23 @@ export function StudentImport({ data, setData, onBack }: { data: DemoData; setDa
       setRows(parsed.slice(1).map(values => Object.fromEntries(headers.map((header, index) => [header, values[index].trim()])) as Row))
     } catch (err) { setError(err instanceof Error ? err.message : 'Could not read the CSV file.') }
   }
-  function importRows() {
+  async function importRows() {
     if (!rows.length || errors.some(row => row.length)) return
-    setData(previous => {
-      const parents = [...previous.parents]
-      const students: DemoRecord[] = rows.map(row => {
-        let parent = parents.find(item => item.phone?.toLowerCase() === row.guardianPhone.toLowerCase())
-        if (!parent) { parent = {id:newId(), name:row.guardianName, phone:row.guardianPhone, email:row.guardianEmail, relationship:row.guardianRelationship || 'Guardian', accountStatus:'Pending setup (demo)'}; parents.push(parent) }
-        const {guardianName, guardianPhone, guardianEmail, guardianRelationship, ...student} = row
-        return {...student, id:newId(), parentId:parent.id, status:student.status || 'Active'}
+    if (onPersistRows) {
+      await onPersistRows(rows)
+    } else {
+      setData(previous => {
+        const parents = [...previous.parents]
+        const students: DemoRecord[] = rows.map(row => {
+          let parent = parents.find(item => item.phone?.toLowerCase() === row.guardianPhone.toLowerCase())
+          if (!parent) { parent = {id:newId(), name:row.guardianName, phone:row.guardianPhone, email:row.guardianEmail, relationship:row.guardianRelationship || 'Guardian', accountStatus:'Pending setup (demo)'}; parents.push(parent) }
+          const {guardianName, guardianPhone, guardianEmail, guardianRelationship, ...student} = row
+          return {...student, id:newId(), parentId:parent.id, status:student.status || 'Active'}
+        })
+        return {...previous, students:[...previous.students,...students], parents}
       })
-      return {...previous, students:[...previous.students,...students], parents}
-    })
-    setSuccess(`${rows.length} ${rows.length === 1 ? 'student' : 'students'} imported into this demo session.`); setRows([]); setFileName('')
+    }
+    setSuccess(`${rows.length} ${rows.length === 1 ? 'student' : 'students'} imported into the central database.`); setRows([]); setFileName('')
   }
   return <><div className="form-breadcrumb"><button onClick={onBack}><ArrowLeft size={16}/> Back to students</button></div><div className="page-heading"><div><div className="eyebrow"><span className="eyebrow-line"/> STUDENTS · DEMO</div><h1>Import students</h1><p>Prepare a CSV, review the rows, and add them to this demo workspace.</p></div></div>
     <div className="setup-notice"><div><strong>Use fictional information only</strong><p>Imported records are temporary and reset on reload. No file is sent to a server.</p></div></div>

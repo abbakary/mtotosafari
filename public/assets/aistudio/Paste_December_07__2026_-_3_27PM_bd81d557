@@ -1,0 +1,1465 @@
+# GO DROP 2.0
+## Intelligent Student Transportation, Mapping, Tracking & Safety Management System
+
+**Product owner:** FJB's Softech Limited  
+**Product:** Go Drop 2.0  
+**Core identity:** Every Child. Every Journey. Every Step.  
+**Mapping provider:** MAPBOX (MANDATORY)  
+**Document purpose:** Functional, technical and implementation specification for developers and AI coding agents.
+
+---
+
+# 1. PROJECT OBJECTIVE
+
+Go Drop 2.0 must evolve beyond a conventional school bus tracking application into a comprehensive student transportation, journey monitoring, attendance, safety and accountability platform.
+
+The platform must connect:
+
+1. School management.
+2. Parents and guardians.
+3. Drivers.
+4. Matrons and patrons.
+5. Transport officers.
+6. School administrators.
+7. FJB's Softech Limited platform administrators.
+
+The most important innovation is individual student journey tracking.
+
+The system must answer:
+
+- Where is the bus?
+- Where is the student expected to board?
+- Has the student boarded?
+- Is the student currently inside the assigned vehicle?
+- Where is the student being transported?
+- Has the student safely disembarked?
+- Has the student been handed over to an authorised person?
+- Who confirmed each transportation event?
+
+The map must support these processes rather than simply displaying vehicle markers.
+
+## 1.1 Core development principle
+
+Advanced technology behind the scenes, simplicity on the user's screen.
+
+Every user must see an interface appropriate to their responsibilities.
+
+The map must be consistent across the school web dashboard, parent interface and staff mobile interface.
+
+---
+
+# 2. MANDATORY MAPPING TECHNOLOGY: MAPBOX
+
+Mapbox must be the primary mapping provider throughout Go Drop 2.0.
+
+Do not implement Google Maps, Leaflet, OpenStreetMap rendering libraries or another map provider as an alternative mapping engine.
+
+Use Mapbox services for the mapping functionality.
+
+## 2.1 Recommended Mapbox technologies
+
+| Application area | Required technology |
+|---|---|
+| Web administration dashboard | Mapbox GL JS |
+| Responsive web/PWA maps | Mapbox GL JS |
+| Flutter Android/iOS applications, if retained | Mapbox Maps SDK for Flutter |
+| Location search | Mapbox Search Box API / Search SDK |
+| Address lookup | Mapbox Geocoding API |
+| Reverse geocoding | Mapbox Geocoding API |
+| Route generation | Mapbox Directions API |
+| Travel time calculations | Mapbox Matrix API |
+| Route optimisation | Mapbox Optimization API, subject to availability and suitability |
+| GPS trace correction | Mapbox Map Matching API, where required |
+| Custom map design | Mapbox Studio |
+| Geographic data | GeoJSON |
+| Spatial database | PostgreSQL + PostGIS |
+
+The implementation must use the official SDKs and APIs, with versions verified against current Mapbox documentation before development.
+
+## 2.2 Mapbox responsibilities
+
+Mapbox should provide:
+
+- Map rendering.
+- Streets and satellite map styles.
+- Zooming and map navigation.
+- Location search and suggestions.
+- Address-to-coordinate conversion.
+- Coordinate-to-address conversion.
+- Route geometry and directions.
+- Route distance and estimated travel duration.
+- Geographic visualisation.
+- Map styling and custom layers.
+
+Go Drop backend must provide:
+
+- Live vehicle GPS records.
+- Student-to-vehicle assignments.
+- Student journey records.
+- Attendance events.
+- Pickup and drop-off validation.
+- Geofence event processing.
+- Route deviation detection.
+- Vehicle status.
+- Trip status.
+- Student safety rules.
+- User permissions.
+- Location update freshness.
+- Notifications and incident management.
+
+**Important:** Mapbox must never be treated as the source of truth for student attendance or student safety.
+
+A vehicle entering a school geofence does not automatically mean every student has arrived or disembarked.
+
+---
+
+# 3. MAP SYSTEM ARCHITECTURE
+
+The map must be a shared platform component used by different modules.
+
+The following architecture should guide implementation:
+
+```text
+                  GO DROP 2.0
+                       |
+                MAPBOX PLATFORM
+                       |
+        +--------------+--------------+
+        |              |              |
+    Map Rendering   Map Search      Routing
+        |              |              |
+        +--------------+--------------+
+                       |
+                GO DROP BACKEND
+                       |
+        +--------------+--------------+
+        |              |              |
+    Location       Geofence        Route
+    Engine         Engine          Engine
+        |              |              |
+        +--------------+--------------+
+                       |
+                 TRIP ENGINE
+                       |
+        +--------------+--------------+
+        |              |              |
+    Attendance     Student        Safety
+    Engine         Journey        Engine
+                   Engine
+                       |
+        +--------------+--------------+
+        |              |              |
+      School         Parent         Staff
+      Dashboard      Application    Application
+```
+
+All interfaces must consume the same authorised backend data.
+
+Do not implement separate tracking logic for the parent, school and staff interfaces.
+
+---
+
+# 4. CENTRAL MAP MODULE
+
+Create one reusable Mapbox mapping module.
+
+Suggested structure:
+
+```text
+src/
+  modules/
+    maps/
+      components/
+        MapContainer
+        MapControls
+        MapSearch
+        MapLegend
+        VehicleMarker
+        StudentStationMarker
+        SchoolMarker
+        RoutePolyline
+        GeofenceOverlay
+        VehiclePopup
+        StationPopup
+        LocationAccuracyIndicator
+        MapLoadingState
+        MapErrorState
+
+      hooks/
+        useMapbox
+        useVehicleLocations
+        useRouteGeometry
+        useGeofences
+        useLocationSearch
+
+      services/
+        mapboxService
+        geocodingService
+        directionsService
+        routeService
+        locationService
+
+      layers/
+        vehicleLayer
+        stationLayer
+        routeLayer
+        geofenceLayer
+
+      utils/
+        coordinates
+        distance
+        mapBounds
+        geojson
+        locationFreshness
+
+      types/
+        map.types
+        location.types
+        route.types
+```
+
+The actual structure can follow the existing project architecture, but shared map logic must not be duplicated across modules.
+
+## 4.1 Reusable map functionality
+
+The same mapping component must support:
+
+- School location selection.
+- Campus location selection.
+- Pickup station management.
+- Drop-off station management.
+- Vehicle tracking.
+- Route creation.
+- Route editing.
+- Route visualisation.
+- Geofence management.
+- Trip monitoring.
+- Emergency vehicle location.
+- Historical journey playback.
+
+The map component should accept configuration for its purpose, data and permissions.
+
+For example, a parent must not see the entire school's fleet if they are only authorised to monitor their child's assigned vehicle.
+
+---
+
+# 5. MAP DESIGN AND USER EXPERIENCE
+
+The map should look professional, modern, clean and easy to operate.
+
+Use a consistent Mapbox visual style across all interfaces.
+
+Recommended features:
+
+- Streets map.
+- Satellite map.
+- Optional satellite with labels.
+- Zoom in/out.
+- Recenter map.
+- Full-screen map.
+- Current location button where permission is granted.
+- Search field.
+- Route visibility toggle.
+- Vehicle filters.
+- Station filters.
+- Geofence visibility.
+- Map legend.
+- Expandable information panels.
+
+Mapbox attribution must remain visible according to Mapbox requirements.
+
+## 5.1 Map visual elements
+
+Use consistent symbols throughout the system.
+
+| Map object | Visual representation |
+|---|---|
+| Active school bus | Bus icon with vehicle identifier |
+| Station | Pickup/drop-off marker |
+| School | School icon |
+| Campus | Campus marker |
+| Selected route | Highlighted route line |
+| Alternative route | Different route line style |
+| Student pickup point | Pickup marker |
+| Student destination | Destination marker |
+| Geofence | Semi-transparent geographic boundary |
+| Emergency location | Clearly identifiable emergency symbol |
+| User's current position | Current location indicator |
+
+Do not rely on colours alone. Include icons, labels and status text for accessibility.
+
+## 5.2 Vehicle markers
+
+Each vehicle marker should display the current vehicle position.
+
+On selecting a vehicle, show:
+
+- Vehicle registration number.
+- Assigned driver.
+- Assigned matron/patron.
+- Active trip.
+- Current speed, when available.
+- Number of students currently recorded on board.
+- Total assigned passengers.
+- Next station.
+- Estimated arrival time.
+- Last GPS update.
+- GPS connection status.
+- Route deviation status.
+
+The popup must link to the corresponding vehicle and trip details.
+
+---
+
+# 6. SCHOOL MAP MANAGEMENT
+
+The school administration portal must include a dedicated transportation map management section.
+
+Suggested navigation:
+
+**Transport Management**
+- Map Overview
+- Schools & Campuses
+- Stations
+- Routes
+- Geofences
+- Vehicles
+- Live Tracking
+- Trip Monitoring
+- Location History
+
+## 6.1 School and campus location registration
+
+During school onboarding, an administrator must register the main school location.
+
+Required fields:
+
+- School name.
+- Campus name.
+- Address.
+- Region.
+- District.
+- Ward, where available.
+- Location latitude.
+- Location longitude.
+- Geofence radius.
+- Campus description.
+- Status.
+
+Map interaction:
+
+1. Search for the school using Mapbox Search.
+2. Display search results.
+3. Select the correct result.
+4. Place the marker on the map.
+5. Allow the administrator to move the marker manually.
+6. Allow saving the final coordinates.
+7. Display the selected address.
+8. Configure the campus geofence.
+9. Save the location.
+
+The administrator must be able to edit the location later.
+
+## 6.2 Pickup and drop-off station management
+
+Stations must be registered once and reused across routes and trips.
+
+Examples:
+
+- Mbezi A.
+- Mbezi B.
+- Tegeta.
+- Kunduchi.
+- Kimara.
+- Ubungo.
+- Mwenge.
+
+Required station information:
+
+- Station name.
+- Station code.
+- Description.
+- Geographic coordinates.
+- Address.
+- Station type.
+- Associated school/campus.
+- Geofence radius.
+- Active/inactive status.
+- Safety instructions.
+
+Station types:
+
+- PICKUP.
+- DROPOFF.
+- BOTH.
+- SCHOOL.
+- TRANSFER_POINT.
+- HOLIDAY_COLLECTION_POINT.
+- SPECIAL_DESTINATION.
+
+Map interaction:
+
+1. Open station management.
+2. Search for an address or location.
+3. Select the result.
+4. Place or adjust the marker.
+5. Save coordinates.
+6. Configure the geofence.
+7. Link the station to relevant routes.
+8. Assign students to the station.
+
+The same station must not be registered repeatedly simply because it is used by multiple routes.
+
+---
+
+# 7. INTELLIGENT ROUTE MANAGEMENT
+
+Route management is one of the most important parts of Go Drop.
+
+The school must be able to create routes visually using Mapbox.
+
+## 7.1 Route creation
+
+The administrator should:
+
+1. Select the school or campus.
+2. Enter the route name.
+3. Select the starting point.
+4. Add pickup stations.
+5. Arrange the stations in the correct order.
+6. Select the final destination.
+7. Request a route from Mapbox Directions API.
+8. Display the generated route on the map.
+9. Review distance and estimated travel duration.
+10. Adjust station order where necessary.
+11. Save the approved route.
+
+The administrator should be able to see the entire route before saving it.
+
+## 7.2 Route editing
+
+Allow authorised administrators to:
+
+- Add stations.
+- Remove stations.
+- Reorder stations.
+- Change the starting point.
+- Change the final destination.
+- Regenerate route geometry.
+- Compare route alternatives where supported.
+- Save a revised route version.
+
+Previously completed trips must retain their original route snapshot.
+
+Editing a route must not silently rewrite historical trip records.
+
+## 7.3 Route information
+
+Each route should store:
+
+- Route ID.
+- Route name.
+- School/campus ID.
+- Ordered station IDs.
+- Route geometry.
+- Estimated distance.
+- Estimated duration.
+- Direction: MORNING or AFTERNOON.
+- Approved vehicle capacity requirements.
+- Status.
+- Version.
+- Created by.
+- Last modified by.
+
+## 7.4 Route optimisation
+
+Introduce route optimisation to help schools reduce unnecessary travel.
+
+The system should consider:
+
+- Pickup station locations.
+- Student assignments.
+- Vehicle seating capacity.
+- School destination.
+- Expected pickup times.
+- Road travel duration.
+- Approved route constraints.
+- Operational requirements.
+
+Use Mapbox Matrix API for travel-time comparisons and the Optimization API when appropriate for the supported vehicle-routing problem.
+
+Do not assume that an optimised route is automatically approved.
+
+The transport manager must review and approve suggested changes.
+
+Do not call the routing API repeatedly for every GPS update.
+
+---
+
+# 8. LIVE VEHICLE GPS TRACKING
+
+The live tracking system must work through the Go Drop backend.
+
+Two location sources should be supported:
+
+**Option A: Driver's mobile phone**
+
+The driver application obtains GPS coordinates from the device.
+
+**Option B: Dedicated GPS hardware**
+
+A compatible vehicle GPS tracker sends coordinates to the backend through an approved integration.
+
+Both sources must produce a standard internal vehicle-location record.
+
+## 8.1 GPS information
+
+Every location event should contain:
+
+- Vehicle ID.
+- Trip ID.
+- Latitude.
+- Longitude.
+- Speed, if available.
+- Heading.
+- GPS accuracy.
+- Device timestamp.
+- Server received timestamp.
+- Source type.
+- Connection status.
+
+## 8.2 GPS update frequency
+
+Recommended initial configuration:
+
+| Vehicle condition | Update interval |
+|---|---|
+| Moving | 5–10 seconds |
+| Stationary during trip | 30–60 seconds |
+| Trip inactive | No continuous tracking required |
+| Emergency | Configurable higher-frequency tracking |
+
+These are starting values, not fixed requirements. Test accuracy, battery consumption, network usage and operating costs.
+
+## 8.3 Live tracking workflow
+
+```text
+Driver Phone / GPS Hardware
+          |
+          v
+GPS Coordinates
+          |
+          v
+Go Drop Backend
+          |
+          v
+Validate Coordinates
+          |
+          v
+Store Location Event
+          |
+          v
+Publish WebSocket Update
+          |
+          +------ School Dashboard
+          |
+          +------ Parent Application
+          |
+          +------ Staff Application
+          |
+          v
+Mapbox Updates Vehicle Marker
+```
+
+The frontend must update the vehicle marker smoothly without repeatedly destroying and recreating the map.
+
+Use appropriate animation and marker updates.
+
+## 8.4 Location freshness
+
+Every tracking interface must communicate location freshness.
+
+Statuses:
+
+- LIVE: recent verified location update.
+- DELAYED: location update is older than the configured freshness threshold.
+- OFFLINE: no recent connection.
+- UNKNOWN: location information unavailable.
+
+Example:
+
+LIVE · Updated 4 seconds ago
+
+DELAYED · Last update 2 minutes ago
+
+OFFLINE · Showing last known position
+
+Never show an old location as though it is live.
+
+---
+
+# 9. GEOFENCING AND LOCATION-AWARE OPERATIONS
+
+Geofencing must be implemented using geographic calculations in the Go Drop backend, with PostGIS as the spatial database.
+
+Mapbox displays geofences but does not independently determine student attendance.
+
+## 9.1 Required geofence types
+
+- School campus geofence.
+- Pickup station geofence.
+- Drop-off station geofence.
+- Approved destination geofence.
+- Emergency location geofence, where applicable.
+
+## 9.2 Geofence workflow
+
+When a bus approaches a registered station:
+
+1. Backend receives GPS coordinates.
+2. Backend checks the vehicle's position against registered geofences.
+3. Backend identifies the relevant station.
+4. Backend creates a station-arrival event when validated.
+5. Matron application displays students expected at that station.
+6. Matron confirms boarding or disembarking.
+7. Backend records the attendance event.
+8. Relevant parent receives a notification.
+
+Geofence detection should support entry and exit events, GPS accuracy, debounce rules and duplicate-event prevention.
+
+Do not generate repeated arrival events when a vehicle remains within the same geofence.
+
+## 9.3 Location-aware attendance
+
+Example:
+
+A bus has 40 assigned students.
+
+Only five students are expected at Mbezi A.
+
+When the bus reaches Mbezi A, the matron should see only those five students.
+
+The system must not require the matron to search through all 40 students.
+
+GPS identifies the approximate station arrival. The matron confirms the actual boarding or disembarking.
+
+---
+
+# 10. MAPBOX INTEGRATION WITH STUDENT JOURNEY TRACKING
+
+The map must connect directly to the Student Journey module.
+
+Every student journey must have an individual record independent of the vehicle trip.
+
+Example:
+
+**Student:** Daniel Joseph  
+**Trip:** Morning School Transportation  
+**Vehicle:** GD-014
+
+Journey events:
+
+1. Pickup scheduled.
+2. Bus approaching.
+3. Student boarded.
+4. In transit.
+5. School geofence reached.
+6. Student disembarked.
+7. School handover confirmed.
+8. Journey completed.
+
+The map should display the vehicle position and the student's relevant pickup or destination locations.
+
+A parent should see their child's assigned vehicle and journey status, not the entire school transportation database.
+
+## 10.1 Student journey and vehicle transfer
+
+A student's journey must not be permanently attached to one vehicle.
+
+If a bus breaks down:
+
+1. Record the breakdown incident.
+2. Capture the last known location.
+3. Identify the replacement vehicle.
+4. Verify its seating capacity.
+5. Assign authorised staff.
+6. Record students leaving the original bus.
+7. Record students boarding the replacement bus.
+8. Preserve the original journey ID.
+9. Update the parent's tracking interface.
+10. Continue the journey using the replacement vehicle.
+
+The map must show the replacement vehicle after the transfer is approved.
+
+The journey history must retain both vehicle segments.
+
+---
+
+# 11. PARENT MAP INTERFACE
+
+The parent application should provide a simple, child-focused tracking experience.
+
+The map should display:
+
+- Assigned school bus.
+- Bus registration.
+- Current bus position.
+- Pickup station.
+- School/destination.
+- Relevant route.
+- Estimated arrival time.
+- Location freshness.
+- Student journey status.
+
+The parent must be able to switch between multiple linked children.
+
+Example:
+
+Daniel Joseph — On board  
+Grace Joseph — At school
+
+When Daniel is selected, the map must display Daniel's assigned vehicle and relevant journey.
+
+Do not expose other children's private information or unauthorised transportation details.
+
+## 11.1 Parent map interactions
+
+- View live vehicle location.
+- Zoom to the bus.
+- Zoom to the pickup station.
+- View the route.
+- View estimated arrival.
+- View next station.
+- View last update.
+- Open journey timeline.
+- Access authorised transport contact information.
+
+The map should not be overcrowded with unnecessary administrative information.
+
+---
+
+# 12. DRIVER MAP INTERFACE
+
+The driver should have a simplified operational map.
+
+Display:
+
+- Assigned route.
+- Current vehicle position.
+- Next station.
+- Distance to next station.
+- Estimated arrival.
+- Completed stations.
+- Remaining stations.
+- Destination.
+- GPS status.
+- Emergency assistance.
+
+Navigation must prioritise driving safety.
+
+Where turn-by-turn navigation is required, evaluate the appropriate Mapbox Navigation SDK for the mobile platform.
+
+The driver must not be required to interact with complicated controls while driving.
+
+Manual operations should only be available when safely parked.
+
+---
+
+# 13. MATRON / PATRON MAP INTERFACE
+
+The matron's map must combine geographic information and attendance operations.
+
+Display:
+
+- Assigned vehicle.
+- Active route.
+- Current station.
+- Upcoming station.
+- Expected students.
+- Boarded students.
+- Students waiting.
+- Students absent.
+- Students remaining on the vehicle.
+- Drop-off progress.
+
+When the bus approaches a station, the interface should automatically filter the student list.
+
+The map and attendance interface must share the same trip and station information.
+
+The matron must be able to record:
+
+- Boarding.
+- Absence.
+- Disembarking.
+- Wrong-station exception.
+- Wrong-bus exception.
+- Guardian handover.
+- Emergency transfer.
+
+All events must be stored in the backend with responsible user and timestamp.
+
+---
+
+# 14. SCHOOL TRANSPORT COMMAND CENTRE
+
+The school dashboard must include a comprehensive map monitoring interface.
+
+The map should support:
+
+- All active vehicles.
+- Active routes.
+- School campuses.
+- Pickup stations.
+- Vehicle status.
+- Student boarding progress.
+- Student delivery progress.
+- Delayed vehicles.
+- Offline GPS devices.
+- Active incidents.
+
+Filters:
+
+- Campus.
+- Route.
+- Vehicle.
+- Driver.
+- Matron/patron.
+- Trip direction.
+- Trip status.
+- Date.
+- Safety status.
+
+Selecting a vehicle must open its detailed tracking panel.
+
+Selecting a route must highlight its route geometry and stations.
+
+Selecting a station must show the students expected there and relevant trip information.
+
+The dashboard should be responsive and usable on desktop, tablet and mobile.
+
+---
+
+# 15. HISTORICAL ROUTE AND JOURNEY PLAYBACK
+
+The map should support historical trip monitoring.
+
+Authorised school personnel should be able to select:
+
+- Date.
+- Vehicle.
+- Trip.
+- Route.
+
+The system should display:
+
+- Original route.
+- Recorded GPS positions.
+- Vehicle movement history.
+- Station arrival times.
+- Student boarding events.
+- Student disembarking events.
+- Deviations.
+- Incidents.
+- Trip completion.
+
+Provide playback controls:
+
+- Play.
+- Pause.
+- Stop.
+- Timeline slider.
+- Playback speed.
+- Previous event.
+- Next event.
+
+The historical map must use stored GPS events, not current vehicle locations.
+
+Access must be permission-controlled and audited.
+
+---
+
+# 16. EMERGENCY LOCATION MANAGEMENT
+
+The map must support emergency transportation scenarios.
+
+Examples:
+
+- Vehicle breakdown.
+- Road accident.
+- Fuel shortage.
+- Student medical emergency.
+- Unexpected vehicle stop.
+- Route deviation.
+- Lost communication.
+
+When an incident is reported:
+
+1. Capture the last known coordinates.
+2. Display the incident on the school map.
+3. Record the reporting person.
+4. Show the affected vehicle and trip.
+5. Display the assigned student manifest to authorised personnel.
+6. Notify relevant school management.
+7. Notify affected parents according to incident severity.
+8. Support replacement vehicle assignment.
+9. Maintain the student's continuous journey record.
+
+When GPS is unavailable, clearly show the last known position and its timestamp.
+
+Never invent a current emergency location.
+
+---
+
+# 17. OFFLINE MAP AND CONNECTIVITY REQUIREMENTS
+
+Go Drop must be designed for real transportation conditions in Tanzania, including areas with slow or unreliable mobile internet.
+
+Offline support should include:
+
+- Previously downloaded trip manifest.
+- Cached assigned stations.
+- Cached approved route information.
+- Local attendance recording.
+- Local incident recording.
+- Pending GPS event storage.
+- Automatic synchronisation.
+- Duplicate prevention.
+
+Where supported by the selected Mapbox SDK and licensing, implement offline map-region downloads.
+
+The application should allow users to download relevant operating areas before the trip.
+
+Offline maps must be tested on the actual target platforms.
+
+Important distinction:
+
+Offline map display does not mean live GPS tracking is available to remote parents.
+
+If the vehicle loses connectivity, parents must see the last known position and an appropriate offline indicator.
+
+---
+
+# 18. DATABASE AND GEOGRAPHIC DATA STRUCTURE
+
+Use PostgreSQL with PostGIS.
+
+All geographic information should use a consistent coordinate reference system.
+
+Use WGS84 coordinates (SRID 4326) for stored latitude/longitude geographic positions.
+
+Recommended tables:
+
+### schools
+- id
+- name
+- tenant_id
+
+### campuses
+- id
+- school_id
+- name
+- address
+- location
+- geofence_radius
+- status
+
+### stations
+- id
+- school_id
+- campus_id
+- name
+- code
+- address
+- location
+- station_type
+- geofence_radius
+- status
+
+### routes
+- id
+- school_id
+- campus_id
+- name
+- direction
+- route_geometry
+- estimated_distance
+- estimated_duration
+- version
+- status
+
+### route_stations
+- id
+- route_id
+- station_id
+- sequence_number
+- planned_arrival_time
+
+### vehicles
+- id
+- school_id
+- registration_number
+- seating_capacity
+- gps_source
+- status
+
+### vehicle_locations
+- id
+- vehicle_id
+- trip_id
+- location
+- speed
+- heading
+- accuracy
+- device_timestamp
+- received_at
+- source
+
+### trips
+- id
+- school_id
+- route_id
+- vehicle_id
+- driver_id
+- matron_id
+- direction
+- scheduled_start
+- actual_start
+- status
+
+### trip_manifests
+- id
+- trip_id
+- student_id
+- pickup_station_id
+- dropoff_station_id
+- status
+
+### student_journeys
+- id
+- student_id
+- trip_id
+- journey_status
+- started_at
+- completed_at
+
+### attendance_events
+- id
+- student_journey_id
+- event_type
+- station_id
+- location
+- recorded_by
+- recorded_at
+- verification_method
+
+### geofence_events
+- id
+- vehicle_id
+- trip_id
+- geofence_id
+- event_type
+- location
+- occurred_at
+
+### geofences
+- id
+- school_id
+- name
+- geometry
+- geofence_type
+- status
+
+### safety_incidents
+- id
+- trip_id
+- vehicle_id
+- incident_type
+- location
+- description
+- severity
+- status
+- reported_by
+- reported_at
+
+### route_versions
+- id
+- route_id
+- version_number
+- geometry
+- station_snapshot
+- approved_by
+- approved_at
+
+### vehicle_transfers
+- id
+- student_journey_id
+- original_vehicle_id
+- replacement_vehicle_id
+- transfer_location
+- authorised_by
+- transferred_at
+
+Use appropriate spatial indexes for geographic queries.
+
+For large GPS datasets, consider time-based partitioning and retention policies.
+
+---
+
+# 19. BACKEND API REQUIREMENTS
+
+Implement reusable API endpoints.
+
+Suggested endpoints:
+
+### Locations
+
+GET /api/v1/vehicles/{id}/location
+
+GET /api/v1/vehicles/locations/active
+
+GET /api/v1/trips/{id}/locations
+
+### Stations
+
+GET /api/v1/stations
+
+POST /api/v1/stations
+
+PUT /api/v1/stations/{id}
+
+DELETE /api/v1/stations/{id}
+
+### Routes
+
+GET /api/v1/routes
+
+POST /api/v1/routes
+
+PUT /api/v1/routes/{id}
+
+GET /api/v1/routes/{id}/geometry
+
+POST /api/v1/routes/preview
+
+POST /api/v1/routes/optimise
+
+### Geofences
+
+GET /api/v1/geofences
+
+POST /api/v1/geofences
+
+PUT /api/v1/geofences/{id}
+
+### GPS
+
+POST /api/v1/gps/locations
+
+GET /api/v1/gps/vehicles/{id}/history
+
+### Trips
+
+GET /api/v1/trips/{id}/live-map
+
+GET /api/v1/trips/{id}/journey-history
+
+### Student journeys
+
+GET /api/v1/students/{id}/journeys
+
+GET /api/v1/student-journeys/{id}
+
+### Emergency
+
+POST /api/v1/incidents
+
+GET /api/v1/incidents/active
+
+The API must enforce authentication, tenant isolation, role permissions and input validation.
+
+The endpoint examples are proposed contracts. Final schemas should be documented and versioned before implementation.
+
+---
+
+# 20. MAPBOX TOKEN AND SECURITY MANAGEMENT
+
+Create a Mapbox account for Go Drop.
+
+Configure separate tokens for development, staging and production.
+
+Use environment variables such as:
+
+```env
+VITE_MAPBOX_ACCESS_TOKEN=
+NEXT_PUBLIC_MAPBOX_ACCESS_TOKEN=
+MAPBOX_SERVER_ACCESS_TOKEN=
+```
+
+Use only the variable appropriate to the actual frontend framework.
+
+Requirements:
+
+- Public frontend tokens must have appropriate URL restrictions where supported.
+- Use minimum necessary scopes.
+- Never expose secret tokens in frontend code.
+- Keep server-side credentials on the backend.
+- Do not commit credentials to GitHub.
+- Monitor Mapbox API usage.
+- Configure usage alerts and budget monitoring.
+- Retain Mapbox attribution.
+- Review the applicable Mapbox terms and pricing.
+
+Do not send unnecessary personal student information to Mapbox.
+
+Mapbox should receive geographic coordinates and routing information required for its services, not student names, guardian information or attendance records.
+
+---
+
+# 21. MAP PERFORMANCE AND COST OPTIMISATION
+
+The system must avoid unnecessary Mapbox API requests.
+
+Important implementation rules:
+
+1. Do not request new route geometry on every GPS update.
+2. Generate route geometry when a route is created or intentionally recalculated.
+3. Cache reusable route information appropriately.
+4. Reuse registered station coordinates.
+5. Debounce location searches.
+6. Avoid unnecessary map reinitialisation.
+7. Update existing vehicle markers instead of recreating them.
+8. Use WebSockets for live location distribution.
+9. Store GPS records in Go Drop infrastructure.
+10. Use spatial indexes for geofence queries.
+11. Load historical GPS records only when requested.
+12. Monitor map loads and API usage.
+
+The Mapbox Directions API should be called when route generation or recalculation is necessary, not whenever the bus moves.
+
+The backend should independently calculate geofence entry and exit using stored coordinates.
+
+---
+
+# 22. MAPBOX IMPLEMENTATION ACCEPTANCE TESTS
+
+The map implementation must not be considered complete simply because a Mapbox map appears on the screen.
+
+The developer must demonstrate the following:
+
+### A. School configuration
+- [ ] Search for a school location.
+- [ ] Select a location from Mapbox search results.
+- [ ] Move the map marker manually.
+- [ ] Save accurate coordinates.
+- [ ] Configure campus geofence.
+
+### B. Station management
+- [ ] Register a pickup station.
+- [ ] Register a drop-off station.
+- [ ] Edit station coordinates.
+- [ ] Reuse an existing station on another route.
+- [ ] Display station geofences.
+
+### C. Route management
+- [ ] Create a route with multiple stations.
+- [ ] Generate route geometry.
+- [ ] Display distance and estimated duration.
+- [ ] Reorder stations.
+- [ ] Recalculate the route.
+- [ ] Preserve historical route versions.
+
+### D. Live tracking
+- [ ] Receive GPS coordinates from a driver device.
+- [ ] Store location records.
+- [ ] Display the correct vehicle on the map.
+- [ ] Update vehicle position without map reinitialisation.
+- [ ] Display location freshness.
+- [ ] Handle offline GPS devices.
+
+### E. Student journey integration
+- [ ] Link a student to an assigned trip.
+- [ ] Display the correct assigned vehicle.
+- [ ] Display the student's pickup station.
+- [ ] Confirm boarding.
+- [ ] Confirm disembarking.
+- [ ] Display journey status.
+- [ ] Prevent unauthorised student tracking.
+
+### F. Geofencing
+- [ ] Detect station arrival.
+- [ ] Avoid duplicate arrival events.
+- [ ] Display expected students.
+- [ ] Trigger relevant notifications.
+- [ ] Confirm actual attendance separately.
+
+### G. Emergency management
+- [ ] Report an incident.
+- [ ] Display the incident location.
+- [ ] Assign a replacement vehicle.
+- [ ] Record student transfers.
+- [ ] Preserve the original student journey.
+
+### H. Historical tracking
+- [ ] Select a previous trip.
+- [ ] Display stored GPS history.
+- [ ] Replay vehicle movement.
+- [ ] Display recorded attendance events.
+- [ ] Show route deviations and incidents.
+
+### I. Offline operation
+- [ ] Access cached trip information.
+- [ ] Record attendance offline.
+- [ ] Store pending events.
+- [ ] Synchronise when connectivity returns.
+- [ ] Prevent duplicate events.
+- [ ] Display correct connectivity status.
+
+### J. Security
+- [ ] Prevent access to other schools' data.
+- [ ] Restrict parents to authorised children.
+- [ ] Restrict staff to assigned operations.
+- [ ] Protect Mapbox secret tokens.
+- [ ] Audit access to sensitive location information.
+
+---
+
+# 23. DEVELOPMENT IMPLEMENTATION ORDER
+
+Develop the mapping system in the following sequence.
+
+## Phase 1 – Mapbox foundation
+- Configure Mapbox account and tokens.
+- Integrate Mapbox into the existing web application.
+- Implement reusable map component.
+- Implement map controls and styles.
+- Implement location search.
+- Implement marker management.
+
+## Phase 2 – Geographic administration
+- School/campus location management.
+- Station management.
+- Geofence management.
+- Route creation.
+- Route editing.
+- Route storage.
+
+## Phase 3 – GPS tracking
+- Driver GPS integration.
+- GPS backend endpoints.
+- Location validation.
+- Location storage.
+- WebSocket distribution.
+- Live vehicle markers.
+- Tracking freshness indicators.
+
+## Phase 4 – Student transportation integration
+- Student-to-station assignments.
+- Trip manifests.
+- Location-aware attendance.
+- Geofence events.
+- Student journey tracking.
+- Parent tracking.
+
+## Phase 5 – Intelligent operations
+- Route optimisation.
+- ETA improvements.
+- Route deviation detection.
+- Historical journey playback.
+- Emergency vehicle transfer.
+- Offline map and attendance support.
+
+## Phase 6 – Testing and production
+- Test on desktop.
+- Test on Android.
+- Test on iPhone/iOS.
+- Test on tablet.
+- Test with slow internet.
+- Test with GPS interruptions.
+- Test with multiple schools.
+- Test with multiple vehicles.
+- Test with large numbers of stations.
+- Test security and tenant isolation.
+- Monitor Mapbox consumption.
+
+---
+
+# 24. INTEGRATION WITH THE COMPLETE GO DROP PLATFORM
+
+The mapping module must work together with the existing Go Drop modules.
+
+| Module | Required map integration |
+|---|---|
+| School management | Campus and school locations |
+| Student management | Assigned pickup and destination stations |
+| Parent management | Authorised child tracking |
+| Vehicle management | Vehicle location and GPS status |
+| Staff management | Assigned driver and matron |
+| Route management | Route geometry and ordered stations |
+| Station management | Geographic station records |
+| Trip management | Active vehicle and route monitoring |
+| Attendance | Location-aware boarding and drop-off |
+| Student journey | Individual journey tracking |
+| Notifications | Station arrival and ETA events |
+| Safety management | Geofence and deviation alerts |
+| Emergency management | Incident and replacement vehicle locations |
+| Reports | Distance, route and journey history |
+| Seasonal transport | Holiday collection and destination mapping |
+| Excursions | Temporary routes and destination locations |
+| Super administration | Platform usage and Mapbox consumption |
+
+Do not create separate station, route or GPS records inside different modules.
+
+The same records must be reused across the platform.
+
+---
+
+# 25. IMPORTANT DEVELOPMENT RULES FOR THE DEVELOPER / AI AGENT
+
+The following rules are mandatory.
+
+1. First inspect the existing Go Drop source code, database, APIs, authentication and frontend architecture.
+2. Identify existing map-related implementations before creating new ones.
+3. Retain reliable existing functionality.
+4. Do not unnecessarily rewrite working modules.
+5. Use Mapbox as the required mapping provider.
+6. Create one reusable mapping architecture.
+7. Connect maps to real backend data.
+8. Do not use hardcoded demonstration vehicles or fake GPS positions in production.
+9. Do not treat a geofence event as confirmed student attendance.
+10. Do not duplicate station, route, trip or student records.
+11. Enforce tenant and role-based permissions.
+12. Implement proper loading, empty, error, offline and delayed-location states.
+13. Ensure mobile responsiveness.
+14. Preserve existing student journey history.
+15. Implement proper validation and audit logs.
+16. Test complete workflows, not just individual screens.
+17. Do not mark a feature complete when its frontend exists but its backend integration is missing.
+18. Do not replace real application functionality with static prototypes.
+19. Document new API endpoints, database migrations and environment variables.
+20. Keep the implementation modular and maintainable.
+
+---
+
+# 26. FINAL EXPECTED RESULT
+
+The final Go Drop 2.0 map implementation must provide one integrated geographic transportation system.
+
+School administrators should be able to create and manage school locations, stations, routes and geofences.
+
+Drivers should be able to follow assigned routes and share vehicle location.
+
+Matrons and patrons should be able to use location-aware attendance and supervise student journeys.
+
+Parents should be able to see the correct assigned vehicle, pickup station, destination and journey status.
+
+School management should be able to monitor all authorised transportation operations through one command centre.
+
+The system should support emergencies, replacement vehicles, historical tracking and offline operations.
+
+Most importantly, every mapping operation must be connected to the corresponding operational records.
+
+**The final product is not just a Mapbox map with moving buses. It is an integrated student transportation and safety management system powered by Mapbox.**
+
+**Go Drop 2.0 — Every Child. Every Journey. Every Step.**
+
+Developed by FJB's Softech Limited.

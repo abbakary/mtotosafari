@@ -1,5 +1,15 @@
 /** @type {import('next').NextConfig} */
 const nextConfig = {
+  output: 'standalone',
+  allowedDevOrigins: [
+    '**.run.app',
+    '**.scf.usercontent.goog',
+    '**.googleusercontent.com',
+    '**.aistudio.google.com',
+    'localhost',
+    '127.0.0.1',
+    '0.0.0.0',
+  ],
   typescript: {
     ignoreBuildErrors: true,
   },
