@@ -230,8 +230,20 @@
 .map-3d-badge { font-size: 10px; font-weight: 800; letter-spacing: .3px; }
 .map-icon-controls button.active-icon-btn { background: var(--green); color: #fff; }
 .map-station-note { margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--line); font-size: 11px; color: var(--muted); line-height: 1.45; }
-.live-map-canvas-wrap .map-search { left: 344px; width: min(320px, calc(100% - 620px)); }
-.live-map-canvas-wrap .map-results { left: 344px; width: min(320px, calc(100% - 620px)); }
+.live-overlay-panel { position: absolute; top: 68px; left: 14px; z-index: 8; width: 315px; max-height: calc(100% - 116px); overflow-y: auto; display: flex; flex-direction: column; gap: 10px; }
+.live-overlay-open .map-vehicle-popup { left: auto; right: 12px; bottom: 50px; }
+.live-overlay-restore { display: inline-flex; align-items: center; gap: 7px; height: 36px; padding: 0 12px; border: 1px solid var(--line); border-radius: 7px; background: #fafcfb; color: var(--ink); font-size: 12px; font-weight: 700; white-space: nowrap; flex-shrink: 0; }
+.live-overlay-restore:hover { background: var(--soft); color: var(--green); }
+
+/* Dedicated non-overlapping map top bar above canvas */
+.map-top-bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; padding: 10px 12px; background: var(--paper); border-bottom: 1px solid var(--line); position: relative; z-index: 9; }
+.map-top-left { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; flex: 1 1 280px; min-width: 0; }
+.map-search-wrap { position: relative; flex: 1 1 240px; max-width: 400px; min-width: 190px; }
+.mapbox-wrapper .map-search { position: static; top: auto; left: auto; width: 100%; z-index: auto; }
+.mapbox-wrapper .map-results { position: absolute; top: calc(100% + 4px); left: 0; width: 100%; z-index: 30; max-height: 240px; overflow: auto; box-shadow: 0 10px 24px #1d34331f; }
+.map-toolbar { position: static; top: auto; right: auto; z-index: auto; display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.map-canvas-stage { position: relative; }
+.map-layer-drawer { top: 10px; right: 12px; z-index: 10; }
 
 /* Trip Management */
 .trip-title-row { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
@@ -263,8 +275,7 @@
   .trip-status-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
   .trip-filter-bar { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .live-overlay-panel { position: static; width: 100%; max-height: none; padding: 14px; background: #f6f8f7; border-bottom: 1px solid var(--line); }
-  .live-map-canvas-wrap .map-search { left: 12px; width: min(320px, calc(100% - 24px)); }
-  .live-map-canvas-wrap .map-results { left: 12px; width: min(320px, calc(100% - 24px)); }
+  .live-overlay-open .map-vehicle-popup { left: 12px; right: auto; }
 }
 @media(max-width: 760px) {
   .trip-status-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }

@@ -7,6 +7,8 @@ import {
   Compass,
   MapPin,
   Navigation,
+  PanelLeftClose,
+  PanelLeftOpen,
   Play,
   Radio,
   RefreshCw,
@@ -35,6 +37,7 @@ export function LiveCommandCentre({
   const [safetyFilter, setSafetyFilter] = useState('')
   const [showBusesLive, setShowBusesLive] = useState(true)
   const [followBuses, setFollowBuses] = useState(false)
+  const [showOverlayCard, setShowOverlayCard] = useState(true)
   const [fitBoundsSignal, setFitBoundsSignal] = useState(0)
   const [selectedVehicleId, setSelectedVehicleId] = useState<string>(
     workspace.liveVehicles.find(v => v.trip)?.vehicle.id || '',
@@ -189,11 +192,23 @@ export function LiveCommandCentre({
       )}
 
       <section className="panel live-map-hero-panel">
-        <div className="live-tracking-stage">
-          <aside className="live-overlay-panel" aria-label="Live tracking controls">
-            <div className="live-overlay-card">
-              <div className="live-overlay-head">
-                <h2>Live tracking</h2>
+        <div
+          className={`live-tracking-stage ${showOverlayCard ? 'live-overlay-open' : 'live-overlay-hidden'}`}
+        >
+          {showOverlayCard && (
+            <aside className="live-overlay-panel" aria-label="Live tracking controls">
+              <div className="live-overlay-card">
+                <div className="live-overlay-head">
+                  <h2>Live tracking</h2>
+                  <button
+                    type="button"
+                    className="outline-button trip-mini-btn"
+                    aria-label="Hide live tracking card"
+                    onClick={() => setShowOverlayCard(false)}
+                  >
+                    <PanelLeftClose size={13} /> Hide
+                  </button>
+                </div>
                 <div className="live-overlay-btns">
                   <button
                     type="button"
@@ -210,77 +225,77 @@ export function LiveCommandCentre({
                     <Compass size={13} /> Fit map
                   </button>
                 </div>
+                <p className="live-overlay-status">
+                  <BusFront size={13} />{' '}
+                  {busesOnRoadCount > 0
+                    ? `${busesOnRoadCount} ${busesOnRoadCount === 1 ? 'bus' : 'buses'} on the road`
+                    : 'No buses on the road right now'}{' '}
+                  · updated {new Date(workspace.serverTime).toLocaleTimeString()}
+                </p>
+
+                <label className="live-toggle-row">
+                  <div>
+                    <strong>Show buses live</strong>
+                    <small>Live. Buses move as they report in.</small>
+                  </div>
+                  <input
+                    type="checkbox"
+                    className="switch-input"
+                    checked={showBusesLive}
+                    onChange={e => setShowBusesLive(e.target.checked)}
+                  />
+                </label>
+
+                <label className="live-toggle-row">
+                  <div>
+                    <strong>Follow the buses</strong>
+                    <small>Keeps the map centred on the buses. Turn off to look around freely.</small>
+                  </div>
+                  <input
+                    type="checkbox"
+                    className="switch-input"
+                    checked={followBuses}
+                    onChange={e => setFollowBuses(e.target.checked)}
+                  />
+                </label>
               </div>
-              <p className="live-overlay-status">
-                <BusFront size={13} />{' '}
-                {busesOnRoadCount > 0
-                  ? `${busesOnRoadCount} ${busesOnRoadCount === 1 ? 'bus' : 'buses'} on the road`
-                  : 'No buses on the road right now'}{' '}
-                · updated {new Date(workspace.serverTime).toLocaleTimeString()}
-              </p>
 
-              <label className="live-toggle-row">
-                <div>
-                  <strong>Show buses live</strong>
-                  <small>Live. Buses move as they report in.</small>
-                </div>
-                <input
-                  type="checkbox"
-                  className="switch-input"
-                  checked={showBusesLive}
-                  onChange={e => setShowBusesLive(e.target.checked)}
-                />
-              </label>
-
-              <label className="live-toggle-row">
-                <div>
-                  <strong>Follow the buses</strong>
-                  <small>Keeps the map centred on the buses. Turn off to look around freely.</small>
-                </div>
-                <input
-                  type="checkbox"
-                  className="switch-input"
-                  checked={followBuses}
-                  onChange={e => setFollowBuses(e.target.checked)}
-                />
-              </label>
-            </div>
-
-            <div className="live-overlay-card">
-              <label className="live-route-select-label">
-                <span>Route</span>
-                <select
-                  value={routeFilter}
-                  onChange={e => {
-                    setRouteFilter(e.target.value)
-                    setFitBoundsSignal(s => s + 1)
-                  }}
-                >
-                  <option value="">All routes ({workspace.routes.length})</option>
-                  {workspace.routes.map(r => (
-                    <option key={r.id} value={r.id}>
-                      {r.name} ({r.direction})
-                    </option>
-                  ))}
-                </select>
-              </label>
-            </div>
-
-            <div className="live-overlay-card">
-              <strong className="live-legend-title">Legend</strong>
-              <div className="live-legend-grid">
-                <span><i className="legend-swatch pickup" /> Pickup</span>
-                <span><i className="legend-swatch station" /> Drop-off</span>
-                <span><i className="legend-swatch both" /> Both</span>
-                <span><i className="legend-swatch other" /> Other</span>
-                <span><i className="legend-swatch live" /> Active trip</span>
-                <span><i className="legend-swatch campus" /> School geofence</span>
+              <div className="live-overlay-card">
+                <label className="live-route-select-label">
+                  <span>Route</span>
+                  <select
+                    value={routeFilter}
+                    onChange={e => {
+                      setRouteFilter(e.target.value)
+                      setFitBoundsSignal(s => s + 1)
+                    }}
+                  >
+                    <option value="">All routes ({workspace.routes.length})</option>
+                    {workspace.routes.map(r => (
+                      <option key={r.id} value={r.id}>
+                        {r.name} ({r.direction})
+                      </option>
+                    ))}
+                  </select>
+                </label>
               </div>
-              <small className="live-legend-note">
-                Stop markers show order; P / D / B indicate pickup, drop-off, or both.
-              </small>
-            </div>
-          </aside>
+
+              <div className="live-overlay-card">
+                <strong className="live-legend-title">Legend</strong>
+                <div className="live-legend-grid">
+                  <span><i className="legend-swatch pickup" /> Pickup</span>
+                  <span><i className="legend-swatch station" /> Drop-off</span>
+                  <span><i className="legend-swatch both" /> Both</span>
+                  <span><i className="legend-swatch other" /> Other</span>
+                  <span><i className="legend-swatch live" /> Active trip</span>
+                  <span><i className="legend-swatch campus" /> School geofence</span>
+                </div>
+                <small className="live-legend-note">
+                  Stop markers show order; P / D / B indicate pickup, drop-off, or both.
+                </small>
+              </div>
+            </aside>
+          )}
 
           <div className="live-map-canvas-wrap">
             <GoDropMap
@@ -297,6 +312,19 @@ export function LiveCommandCentre({
               showVehicles={showBusesLive}
               followBuses={followBuses}
               fitBoundsSignal={fitBoundsSignal}
+              fitLeftPadding={showOverlayCard ? 350 : 48}
+              topBarLeft={
+                !showOverlayCard ? (
+                  <button
+                    type="button"
+                    className="live-overlay-restore"
+                    aria-label="Show live tracking controls"
+                    onClick={() => setShowOverlayCard(true)}
+                  >
+                    <PanelLeftOpen size={14} /> Show controls ({busesOnRoadCount} live)
+                  </button>
+                ) : null
+              }
               onSelectVehicle={id => {
                 setSelectedVehicleId(id)
                 setSelectedStationId('')

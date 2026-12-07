@@ -1,6 +1,6 @@
 'use client'
 
-import { useEffect, useId, useMemo, useRef, useState } from 'react'
+import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react'
 import type mapboxgl from 'mapbox-gl'
 import {
   Compass,
@@ -65,6 +65,8 @@ export interface GoDropMapProps {
   showVehicles?: boolean
   followBuses?: boolean
   fitBoundsSignal?: number
+  fitLeftPadding?: number
+  topBarLeft?: ReactNode
 }
 
 const FALLBACK_VECTOR_STYLE: mapboxgl.StyleSpecification = {
@@ -151,12 +153,15 @@ export function GoDropMap({
   showVehicles,
   followBuses = false,
   fitBoundsSignal = 0,
+  fitLeftPadding = 48,
+  topBarLeft,
 }: GoDropMapProps) {
   const wrapperRef = useRef<HTMLDivElement>(null)
   const containerRef = useRef<HTMLDivElement>(null)
   const mapboxLibRef = useRef<typeof mapboxgl | null>(null)
   const mapRef = useRef<mapboxgl.Map | null>(null)
   const styleLoadedRef = useRef(false)
+  const hasAutoFitRef = useRef(false)
   const pickerMarkerRef = useRef<mapboxgl.Marker | null>(null)
   const vehicleMarkersRef = useRef<Map<string, mapboxgl.Marker>>(new Map())
   const staticMarkersRef = useRef<mapboxgl.Marker[]>([])
@@ -189,9 +194,30 @@ export function GoDropMap({
 
   const [inspectedVehicleId, setInspectedVehicleId] = useState<string | null>(null)
   const [inspectedStationId, setInspectedStationId] = useState<string | null>(null)
+  const [dismissedVehicleId, setDismissedVehicleId] = useState<string | null>(null)
+  const prevSelectedVehicleIdRef = useRef(selectedVehicleId)
+
+  useEffect(() => {
+    if (prevSelectedVehicleIdRef.current !== selectedVehicleId) {
+      prevSelectedVehicleIdRef.current = selectedVehicleId
+      setDismissedVehicleId(null)
+    }
+  }, [selectedVehicleId])
+
+  const activeVehiclePopupId =
+    inspectedVehicleId ??
+    (!inspectedStationId &&
+    selectedVehicleId &&
+    selectedVehicleId !== dismissedVehicleId
+      ? selectedVehicleId
+      : null)
+
   const inspectedVehicle = useMemo(
-    () => liveVehicles.find(v => v.vehicle.id === (inspectedVehicleId || selectedVehicleId)) || null,
-    [liveVehicles, inspectedVehicleId, selectedVehicleId],
+    () =>
+      activeVehiclePopupId
+        ? liveVehicles.find(v => v.vehicle.id === activeVehiclePopupId) || null
+        : null,
+    [liveVehicles, activeVehiclePopupId],
   )
   const inspectedStation = useMemo(
     () => stations.find(s => s.id === inspectedStationId) || null,
@@ -653,6 +679,7 @@ export function GoDropMap({
           `
           el.onclick = e => {
             e.stopPropagation()
+            setDismissedVehicleId(null)
             setInspectedVehicleId(id)
             setInspectedStationId(null)
             onSelectVehicleRef.current?.(id)
@@ -700,8 +727,12 @@ export function GoDropMap({
     targetVehicles.forEach(v => {
       if (v.latestLocation) bounds.extend([v.latestLocation.longitude, v.latestLocation.latitude])
     })
-    map.fitBounds(bounds, { padding: 70, maxZoom: 14, duration: 600 })
-  }, [followBuses, liveVehicles, selectedVehicleId, inspectedVehicleId, mapReady])
+    map.fitBounds(bounds, {
+      padding: { top: 56, bottom: 56, left: fitLeftPadding, right: 56 },
+      maxZoom: 14,
+      duration: 600,
+    })
+  }, [followBuses, liveVehicles, selectedVehicleId, inspectedVehicleId, mapReady, fitLeftPadding])
 
   // 5. Playback position marker
   useEffect(() => {
@@ -782,7 +813,7 @@ export function GoDropMap({
     setResults([])
   }
 
-  function fitAllBounds() {
+  function fitAllBounds(duration = 600) {
     const map = mapRef.current
     const mapboxgl = mapboxLibRef.current
     if (!map || !mapboxgl) return
@@ -816,13 +847,30 @@ export function GoDropMap({
     }
 
     if (hasPoints) {
-      map.fitBounds(bounds, { padding: 56, maxZoom: 14.5, duration: 600 })
+      map.fitBounds(bounds, {
+        padding: { top: 48, bottom: 52, left: fitLeftPadding, right: 48 },
+        maxZoom: 14.5,
+        duration,
+      })
     }
   }
 
   useEffect(() => {
+    if (!styleLoadedRef.current || hasAutoFitRef.current) return
+    if (initialPoint || playbackPosition) {
+      hasAutoFitRef.current = true
+      return
+    }
+    if (campuses.length || stations.length || liveVehicles.some(v => v.latestLocation)) {
+      hasAutoFitRef.current = true
+      fitAllBounds(0)
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [mapReady])
+
+  useEffect(() => {
     if (fitBoundsSignal > 0) {
-      fitAllBounds()
+      fitAllBounds(600)
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [fitBoundsSignal])
@@ -867,134 +915,142 @@ export function GoDropMap({
       ref={wrapperRef}
       className={`mapbox-wrapper ${compact ? 'compact-map' : ''} ${heightClass || ''}`}
     >
-      {showSearch && (
-        <>
-          <div className="map-search">
-            <label className="sr-only" htmlFor={searchId}>
-              Search stations, schools, or Mapbox places
-            </label>
-            <Search size={16} />
-            <input
-              id={searchId}
-              value={query}
-              onChange={e => setQuery(e.target.value)}
-              placeholder="Search schools, stations, or addresses"
-            />
-            <button
-              type="button"
-              onClick={() => void runSearch(query)}
-              disabled={searchLoading || !query.trim()}
-            >
-              {searchLoading ? '…' : 'Search'}
-            </button>
-          </div>
-
-          {results.length > 0 && (
-            <ul className="map-results">
-              {results.map(r => (
-                <li key={r.id}>
-                  <button type="button" onClick={() => chooseResult(r)}>
-                    <span>{r.name}</span>
-                    {r.source === 'central-db' && (
-                      <small className="map-result-tag">Central DB</small>
-                    )}
+      {(topBarLeft || showSearch || showControls) && (
+        <div className="map-top-bar">
+          <div className="map-top-left">
+            {topBarLeft}
+            {showSearch && (
+              <div className="map-search-wrap">
+                <div className="map-search">
+                  <label className="sr-only" htmlFor={searchId}>
+                    Search stations, schools, or Mapbox places
+                  </label>
+                  <Search size={16} />
+                  <input
+                    id={searchId}
+                    value={query}
+                    onChange={e => setQuery(e.target.value)}
+                    placeholder="Search schools, stations, or addresses"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => void runSearch(query)}
+                    disabled={searchLoading || !query.trim()}
+                  >
+                    {searchLoading ? '…' : 'Search'}
                   </button>
-                </li>
-              ))}
-            </ul>
+                </div>
+
+                {results.length > 0 && (
+                  <ul className="map-results">
+                    {results.map(r => (
+                      <li key={r.id}>
+                        <button type="button" onClick={() => chooseResult(r)}>
+                          <span>{r.name}</span>
+                          {r.source === 'central-db' && (
+                            <small className="map-result-tag">Central DB</small>
+                          )}
+                        </button>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </div>
+            )}
+          </div>
+
+          {showControls && (
+            <div className="map-toolbar" aria-label="Map controls">
+              <div className="map-style-group" role="group" aria-label="Map style">
+                <button
+                  type="button"
+                  className={styleMode === 'streets' ? 'active' : ''}
+                  onClick={() => handleStyleChange('streets')}
+                >
+                  Streets
+                </button>
+                <button
+                  type="button"
+                  className={styleMode === 'satellite' ? 'active' : ''}
+                  onClick={() => handleStyleChange('satellite')}
+                >
+                  Satellite
+                </button>
+                <button
+                  type="button"
+                  className={styleMode === 'satellite-streets' ? 'active' : ''}
+                  onClick={() => handleStyleChange('satellite-streets')}
+                >
+                  Hybrid
+                </button>
+              </div>
+
+              <div className="map-icon-controls">
+                <button
+                  type="button"
+                  title="Zoom in"
+                  aria-label="Zoom in"
+                  onClick={() => mapRef.current?.zoomIn()}
+                >
+                  <Plus size={15} />
+                </button>
+                <button
+                  type="button"
+                  title="Zoom out"
+                  aria-label="Zoom out"
+                  onClick={() => mapRef.current?.zoomOut()}
+                >
+                  <Minus size={15} />
+                </button>
+                <button
+                  type="button"
+                  title="Fit all map objects"
+                  aria-label="Recenter map"
+                  onClick={() => fitAllBounds(600)}
+                >
+                  <Compass size={15} />
+                </button>
+                <button
+                  type="button"
+                  title="Use current device GPS"
+                  aria-label="Current location"
+                  onClick={centerOnUserLocation}
+                >
+                  <LocateFixed size={15} />
+                </button>
+                <button
+                  type="button"
+                  title="Toggle 3D tilt view"
+                  aria-label="Toggle 3D view"
+                  className={is3DPitch ? 'active-icon-btn' : ''}
+                  onClick={togglePitch}
+                >
+                  <span className="map-3d-badge">{is3DPitch ? '3D' : '2D'}</span>
+                </button>
+                <button
+                  type="button"
+                  title="Toggle legend and layers"
+                  aria-label="Toggle layers and legend"
+                  onClick={() => setLegendOpen(v => !v)}
+                >
+                  <Layers size={15} />
+                </button>
+                <button
+                  type="button"
+                  title="Toggle fullscreen"
+                  aria-label="Toggle fullscreen"
+                  onClick={toggleFullscreen}
+                >
+                  {isFullscreen ? <Minimize2 size={15} /> : <Maximize2 size={15} />}
+                </button>
+              </div>
+            </div>
           )}
-        </>
-      )}
-
-      {showControls && (
-        <div className="map-toolbar" aria-label="Map controls">
-          <div className="map-style-group" role="group" aria-label="Map style">
-            <button
-              type="button"
-              className={styleMode === 'streets' ? 'active' : ''}
-              onClick={() => handleStyleChange('streets')}
-            >
-              Streets
-            </button>
-            <button
-              type="button"
-              className={styleMode === 'satellite' ? 'active' : ''}
-              onClick={() => handleStyleChange('satellite')}
-            >
-              Satellite
-            </button>
-            <button
-              type="button"
-              className={styleMode === 'satellite-streets' ? 'active' : ''}
-              onClick={() => handleStyleChange('satellite-streets')}
-            >
-              Hybrid
-            </button>
-          </div>
-
-          <div className="map-icon-controls">
-            <button
-              type="button"
-              title="Zoom in"
-              aria-label="Zoom in"
-              onClick={() => mapRef.current?.zoomIn()}
-            >
-              <Plus size={15} />
-            </button>
-            <button
-              type="button"
-              title="Zoom out"
-              aria-label="Zoom out"
-              onClick={() => mapRef.current?.zoomOut()}
-            >
-              <Minus size={15} />
-            </button>
-            <button
-              type="button"
-              title="Fit all map objects"
-              aria-label="Recenter map"
-              onClick={fitAllBounds}
-            >
-              <Compass size={15} />
-            </button>
-            <button
-              type="button"
-              title="Use current device GPS"
-              aria-label="Current location"
-              onClick={centerOnUserLocation}
-            >
-              <LocateFixed size={15} />
-            </button>
-            <button
-              type="button"
-              title="Toggle 3D tilt view"
-              aria-label="Toggle 3D view"
-              className={is3DPitch ? 'active-icon-btn' : ''}
-              onClick={togglePitch}
-            >
-              <span className="map-3d-badge">{is3DPitch ? '3D' : '2D'}</span>
-            </button>
-            <button
-              type="button"
-              title="Toggle legend and layers"
-              aria-label="Toggle layers and legend"
-              onClick={() => setLegendOpen(v => !v)}
-            >
-              <Layers size={15} />
-            </button>
-            <button
-              type="button"
-              title="Toggle fullscreen"
-              aria-label="Toggle fullscreen"
-              onClick={toggleFullscreen}
-            >
-              {isFullscreen ? <Minimize2 size={15} /> : <Maximize2 size={15} />}
-            </button>
-          </div>
         </div>
       )}
 
-      {legendOpen && showLegend && (
+      <div className="map-canvas-stage">
+        {legendOpen && showLegend && (
         <div className="map-layer-drawer">
           <div className="map-layer-toggles">
             <strong>Layers</strong>
@@ -1054,7 +1110,10 @@ export function GoDropMap({
             <button
               type="button"
               aria-label="Close vehicle popup"
-              onClick={() => setInspectedVehicleId(null)}
+              onClick={() => {
+                setDismissedVehicleId(inspectedVehicle.vehicle.id)
+                setInspectedVehicleId(null)
+              }}
             >
               ×
             </button>
@@ -1123,6 +1182,7 @@ export function GoDropMap({
           }
         />
       )}
+      </div>
 
       {searchError && (
         <p className="map-feedback" role="status">
